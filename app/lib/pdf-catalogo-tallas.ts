@@ -1,12 +1,14 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 import sharp from "sharp";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { formatoPrecio, type PrendaTalla, type TallaCatalogo } from "./catalogo-tallas";
 import { getSiteUrl } from "./site-url";
 import { CONTACT_WHATSAPP_NUMBER } from "./contacto";
 
 /**
  * Arma el PDF del catálogo de una talla (A4, 3 x 3 prendas por página) con la paleta de la marca.
- * Solo dibuja: recibe las prendas ya cargadas y descarga sus fotos del propio sitio.
+ * Recibe las prendas ya cargadas; lee las fotos locales del disco y descarga las remotas.
  */
 
 const COLOR = {
@@ -46,28 +48,52 @@ function recortar(texto: string, font: PDFFont, tamano: number, ancho: number) {
   return `${t.trimEnd()}…`;
 }
 
-async function fotoJpeg(url: string): Promise<Buffer | null> {
+async function cargarFoto(src: string, origen: string): Promise<Buffer> {
+  const rutaPublica = src.startsWith("/") ? src : `/${src}`;
+  if (rutaPublica.startsWith("/uploads/")) {
+    // En el VPS las fotos viven fuera del repositorio. Leerlas directamente evita
+    // depender del dominio/puerto que Next.js recibe detrás del proxy inverso.
+    const raw = process.env.UPLOAD_DIR?.trim() || "uploads";
+    const root = path.resolve(/* turbopackIgnore: true */ raw.replace(/^\.\//, ""));
+    const relativa = decodeURIComponent(rutaPublica.split(/[?#]/, 1)[0].slice("/uploads/".length));
+    const requested = path.resolve(/* turbopackIgnore: true */ root, relativa);
+    const rootWithSep = root.endsWith(path.sep) ? root : `${root}${path.sep}`;
+    // Las rutas de la BD tampoco deben permitir leer archivos fuera de UPLOAD_DIR.
+    if (!requested.startsWith(rootWithSep)) throw new Error("Ruta de imagen fuera de UPLOAD_DIR");
+    return readFile(requested);
+  }
+
+  // Conserva compatibilidad con las imágenes antiguas de Supabase y otros recursos públicos.
+  const url = new URL(src, `${origen}/`);
+  const res = await fetch(url, { cache: "no-store" });
+  if (!res.ok) throw new Error(`HTTP ${res.status} al descargar imagen`);
+  return Buffer.from(await res.arrayBuffer());
+}
+
+async function fotoJpeg(src: string, origen: string): Promise<Buffer | null> {
   try {
-    const res = await fetch(url, { cache: "no-store" });
-    if (!res.ok) return null;
-    const buf = Buffer.from(await res.arrayBuffer());
+    const buf = await cargarFoto(src, origen);
     const lado = Math.round(FOTO * 2.4); // ~170 ppp: nítida al imprimir y liviana
     return await sharp(buf).resize(lado, lado, { fit: "cover", position: "attention" }).jpeg({ quality: 80 }).toBuffer();
-  } catch {
+  } catch (error) {
+    // Una foto fallida no impide descargar el catálogo, pero deja evidencia para diagnóstico.
+    console.warn("[catalogo-pdf] No se pudo cargar una imagen", {
+      imagen: src,
+      error: error instanceof Error ? error.message : String(error),
+    });
     return null;
   }
 }
 
-/** Descarga las fotos de las prendas (en el mismo orden); null si alguna falla. */
+/** Carga las fotos de las prendas (en el mismo orden); null si alguna falla. */
 async function descargarFotos(prendas: PrendaTalla[], origen: string) {
-  const absoluta = (src: string) => (src.startsWith("http") ? src : `${origen}${src.startsWith("/") ? "" : "/"}${src}`);
   const fotos: (Buffer | null)[] = new Array(prendas.length).fill(null);
   let siguiente = 0;
   await Promise.all(
     Array.from({ length: DESCARGAS_EN_PARALELO }, async () => {
       while (siguiente < prendas.length) {
         const i = siguiente++;
-        fotos[i] = await fotoJpeg(absoluta(prendas[i].imagen));
+        fotos[i] = await fotoJpeg(prendas[i].imagen, origen);
       }
     }),
   );
@@ -141,7 +167,7 @@ export async function crearPdfCatalogoTalla({
 }: {
   talla: TallaCatalogo;
   prendas: PrendaTalla[];
-  /** Origen del sitio (https://soft-lingerie.com) desde donde se descargan las fotos */
+  /** Origen del sitio para resolver recursos públicos que no estén bajo /uploads/. */
   origen: string;
 }): Promise<Uint8Array> {
   const fotos = await descargarFotos(prendas, origen);

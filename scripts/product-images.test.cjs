@@ -15,6 +15,7 @@ const repo = path.resolve(__dirname, '..');
 
 function harness(env, state) {
   const cache = new Map();
+  const sharedGlobal = {};
   function load(relative) {
     const filename = path.resolve(repo, relative);
     if (cache.has(filename)) return cache.get(filename);
@@ -44,6 +45,7 @@ function harness(env, state) {
       if (id === 'next/server') return { NextResponse: { json: (data, opts = {}) => Response.json(data, opts) } };
       if (id === 'node:fs/promises' || id === 'fs/promises') return {
         ...fsp,
+        statfs: state.diskFreeBytes === undefined ? fsp.statfs : async () => ({ bavail: typeof state.diskFreeBytes === 'function' ? state.diskFreeBytes() : state.diskFreeBytes, bsize: 1 }),
         writeFile: async (file, bytes, opts) => {
           if (state.failWrite && file.endsWith('-detail.webp')) {
             throw Object.assign(new Error('EACCES: simulated write failure'), { code: 'EACCES' });
@@ -55,7 +57,7 @@ function harness(env, state) {
       if (id.startsWith('.')) return load(path.relative(repo, path.resolve(path.dirname(filename), id + '.ts')));
       return require(id);
     };
-    vm.runInThisContext('(function(require,module,exports,process){' + source + '\n})', { filename })(req, mod, mod.exports, { env });
+    vm.runInThisContext('(function(require,module,exports,process,globalThis){' + source + '\n})', { filename })(req, mod, mod.exports, { env }, sharedGlobal);
     cache.set(filename, mod.exports);
     return mod.exports;
   }
@@ -209,7 +211,7 @@ test('imágenes locales: subida, edición, limpieza, lectura y PDF', async (t) =
       state.failWrite = true;
       const res = await upload.POST(uploadRequest());
       assert.equal(res.status, 500);
-      assert.match((await res.json()).detail, /EACCES/);
+      assert.doesNotMatch(JSON.stringify(await res.json()), /EACCES|soft-product-images|\\Users\\/);
       assert.deepEqual((await fsp.readdir(dir)).sort(), before);
       state.failWrite = false;
     });
@@ -218,7 +220,7 @@ test('imágenes locales: subida, edición, limpieza, lectura y PDF', async (t) =
       state.forcedRandom = Buffer.from(original.thumb.match(/-([a-f0-9]{24})-thumb/)[1], 'hex');
       const res = await upload.POST(uploadRequest());
       assert.equal(res.status, 500);
-      assert.match((await res.json()).detail, /EEXIST/);
+      assert.doesNotMatch(JSON.stringify(await res.json()), /EEXIST|soft-product-images|\\Users\\/);
       assert.deepEqual((await fsp.readdir(paths.productImagesDir('42'))).sort(), before);
       await sharp(await fsp.readFile(paths.productImageFile(original.thumb, '42'))).metadata();
       state.forcedRandom = null;
@@ -274,6 +276,112 @@ test('imágenes locales: subida, edición, limpieza, lectura y PDF', async (t) =
     // mkdtemp generó un directorio exclusivo; comprobar el destino antes de borrarlo recursivamente.
     assert.equal(path.dirname(root), path.resolve(os.tmpdir()));
     assert(path.basename(root).startsWith('soft-product-images-'));
+    await fsp.rm(root, { recursive: true, force: true });
+  }
+});
+
+test('seguridad de imágenes: límites de abuso sin tocar fotos existentes', async (t) => {
+  const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'soft-product-security-'));
+  const baseEnv = { UPLOAD_DIR: root, NEXT_PUBLIC_SUPABASE_URL: 'https://example.supabase.co', NEXT_PUBLIC_SUPABASE_ANON_KEY: 'test' };
+  const state = () => ({ authorized: true, admin: true, saved: [] });
+  const bytes = await sharp({ create: { width: 20, height: 20, channels: 3, background: '#aa4477' } }).png().toBuffer();
+  const request = (files, headers = {}) => {
+    const fd = new FormData(); fd.set('nombre_producto', 'Prueba'); fd.set('producto_id', '42');
+    for (const file of files) fd.append('files', file);
+    return new Request('http://localhost/api/upload', { method: 'POST', headers: { Authorization: 'Bearer test-token', ...headers }, body: fd });
+  };
+  const image = () => new File([bytes], 'foto.png', { type: 'image/png' });
+  try {
+    await t.test('rechaza exceso de archivos, archivo de más de 5 MB y contenido falso', async () => {
+      const load = harness({ ...baseEnv }, state());
+      const route = load('app/api/upload/route.ts');
+      assert.equal((await route.POST(request(Array.from({ length: 9 }, image)))).status, 413);
+      const oversized = new File([Buffer.alloc(5 * 1024 * 1024 + 1)], 'grande.png', { type: 'image/png' });
+      assert.equal((await route.POST(request([oversized]))).status, 400);
+      for (const content of ['console.log("not an image")', '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"/>']) {
+        assert.equal((await route.POST(request([new File([content], 'foto.png', { type: 'image/png' })]))).status, 400);
+      }
+    });
+    await t.test('corta el stream real aunque Content-Length falte o mienta', async () => {
+      const security = harness({ ...baseEnv }, state())('app/lib/product-image-security.ts');
+      for (const length of [undefined, '1']) {
+        let canceled = false;
+        const chunks = [new Uint8Array(10), new Uint8Array(10)];
+        const stream = new ReadableStream({
+          pull(controller) { controller.enqueue(chunks.shift() || new Uint8Array(10)); },
+          cancel() { canceled = true; },
+        });
+        const req = new Request('http://localhost', { method: 'POST', body: stream, duplex: 'half', headers: length ? { 'Content-Length': length } : {} });
+        await assert.rejects(security.limitedImageBody(req, 16), (error) => error.status === 413);
+        assert(canceled);
+      }
+      await assert.rejects(security.limitedImageBody(new Request('http://localhost', { method: 'POST', body: 'a', headers: { 'Content-Length': '999' } }), 16), (error) => error.status === 413);
+    });
+    await t.test('rechaza cuerpos multipart grandes, JSON inválido y listas de limpieza excesivas', async () => {
+      const load = harness({ ...baseEnv, IMAGE_UPLOAD_MAX_MB: '1' }, state());
+      const upload = load('app/api/upload/route.ts');
+      assert.equal((await upload.POST(request([new File([Buffer.alloc(1024 * 1024)], 'foto.png', { type: 'image/png' })]))).status, 413);
+      const rename = load('app/api/upload-rename/route.ts');
+      const invalid = new Request('http://localhost', { method: 'POST', headers: { Authorization: 'Bearer test-token' }, body: '{' });
+      assert.equal((await rename.POST(invalid)).status, 400);
+      const cleanup = load('app/api/upload-cleanup/route.ts');
+      assert.equal((await cleanup.POST(jsonRequest('api/upload-cleanup', { producto_id: 42, imagenes_anteriores: Array.from({ length: 257 }, () => ({})) }))).status, 413);
+    });
+    await t.test('limita frecuencia por usuario y devuelve Retry-After', async () => {
+      const load = harness({ ...baseEnv, IMAGE_API_REQUESTS_PER_MINUTE: '1' }, state());
+      const rename = load('app/api/upload-rename/route.ts');
+      assert.equal((await rename.POST(jsonRequest('api/upload-rename', { producto_id: 42 }))).status, 200);
+      const rejected = await rename.POST(jsonRequest('api/upload-rename', { producto_id: 42 }));
+      assert.equal(rejected.status, 429);
+      assert(Number(rejected.headers.get('Retry-After')) > 0);
+      const security = load('app/lib/product-image-security.ts');
+      assert.doesNotThrow(() => security.limitImageRequests('other-user'));
+    });
+    await t.test('el límite de subidas y el cupo de concurrencia no se eluden cambiando de producto', async () => {
+      const load = harness({ ...baseEnv, IMAGE_UPLOADS_PER_MINUTE: '1' }, state());
+      const security = load('app/lib/product-image-security.ts');
+      security.limitImageRequests('admin', true);
+      const res = await load('app/api/upload/route.ts').POST(request([image()]));
+      assert.equal(res.status, 429);
+      const release = security.acquireImageUpload();
+      assert.throws(() => security.acquireImageUpload(), (error) => error.status === 429);
+      release();
+      security.acquireImageUpload()();
+    });
+    await t.test('rechaza demasiados píxeles en metadata y al convertir', async () => {
+      const load = harness({ ...baseEnv, IMAGE_UPLOAD_MAX_MEGAPIXELS: '1' }, state());
+      const large = await sharp({ create: { width: 1200, height: 1200, channels: 3, background: '#445577' } }).png().toBuffer();
+      assert.equal((await load('app/api/upload/route.ts').POST(request([new File([large], 'grande.png', { type: 'image/png' })]))).status, 400);
+      await assert.rejects(load('app/lib/product-image-sharp.ts').generarThumbYDetailWebp(large), /pixel limit/i);
+    });
+    await t.test('si el disco se llena durante un lote, revierte solo los archivos de ese lote', async () => {
+      const dir = path.join(root, 'productos', '42');
+      await fsp.mkdir(dir, { recursive: true });
+      await fsp.writeFile(path.join(dir, 'existente.webp'), bytes);
+      let checks = 0;
+      const load = harness({ ...baseEnv }, { ...state(), diskFreeBytes: () => ++checks < 3 ? 1024 * 1024 * 1024 : 0 });
+      const res = await load('app/api/upload/route.ts').POST(request([image(), image()]));
+      assert.equal(res.status, 507);
+      assert.deepEqual(await fsp.readdir(dir), ['existente.webp']);
+      assert.deepEqual(await fsp.readFile(path.join(dir, 'existente.webp')), bytes);
+    });
+    await t.test('reserva espacio libre y cuenta archivos huérfanos para la cuota global y por producto', async () => {
+      const lowDisk = harness({ ...baseEnv }, { ...state(), diskFreeBytes: 0 });
+      assert.equal((await lowDisk('app/api/upload/route.ts').POST(request([image()]))).status, 507);
+      const legacyDir = path.join(root, 'productos', 'nombre-anterior-42');
+      await fsp.mkdir(legacyDir, { recursive: true });
+      const orphan = path.join(legacyDir, 'huerfano.webp');
+      await fsp.writeFile(orphan, Buffer.alloc(1024 * 1024 + 1));
+      for (const extra of [{ IMAGE_PRODUCT_MAX_MB: '1' }, { IMAGE_STORAGE_MAX_MB: '1' }]) {
+        const load = harness({ ...baseEnv, ...extra }, state());
+        const res = await load('app/api/upload/route.ts').POST(request([image()]));
+        assert.equal(res.status, 507);
+        assert.equal((await fsp.stat(orphan)).size, 1024 * 1024 + 1);
+      }
+    });
+  } finally {
+    assert.equal(path.dirname(root), path.resolve(os.tmpdir()));
+    assert(path.basename(root).startsWith('soft-product-security-'));
     await fsp.rm(root, { recursive: true, force: true });
   }
 });

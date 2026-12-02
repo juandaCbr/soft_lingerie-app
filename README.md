@@ -64,6 +64,36 @@ en edición y, una vez completo, actívalo desde la lista de productos.
 
 No subas `.env` al repositorio; solo `.env_example` sirve como plantilla.
 
+## Protección de las APIs de imágenes
+
+Además de validar sesión y perfil admin, el servidor permite por defecto 8 fotos y
+20 MB de cuerpo multipart por petición, 5 MB por archivo y 40 megapíxeles por foto.
+Solo procesa el primer fotograma y convierte a WebP con un tiempo máximo por operación.
+Limita a 20 subidas y 120 operaciones por minuto por usuario, responde `429` con
+`Retry-After` al excederlos y admite una subida simultánea por proceso.
+
+Antes de guardar comprueba el uso físico de `UPLOAD_DIR/productos` (incluidos archivos
+huérfanos): máximo 2 GB en total y 20 MB por producto, conservando 512 MB libres en el
+volumen. Al alcanzar una cuota responde `507`; no elimina fotos automáticamente.
+Todos estos valores se pueden ajustar con las variables `IMAGE_*` de `.env_example`.
+No hace falta modificar el `.env` existente para activar los valores por defecto.
+
+El límite de frecuencia vive en memoria y se reinicia con el proceso. Para varios
+workers o instancias, usar además límites compartidos en el proxy y cuotas del sistema
+de archivos: la comprobación de espacio de la app no es una reserva atómica entre procesos.
+El ejemplo `scripts/nginx-image-api.conf.example` frena peticiones por IP y tamaño
+antes de Next.js. Hay que adaptarlo al VPS y validarlo con `nginx -t`; no se instala solo.
+
+Los registros de subida y limpieza incluyen usuario, producto y cantidad, nunca tokens.
+Los errores HTTP no revelan rutas físicas. Esto no sustituye habilitar MFA para admins
+ni comprobar en Supabase que las políticas/grants impidan cambiar `perfiles.es_admin`
+desde un cliente y escribir productos sin autorización. No se modifican políticas
+de la base de datos ni la configuración de cuentas al desplegar estos cambios.
+
+Referencias: [límites de subida de OWASP](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html),
+[límites de entrada de Sharp](https://sharp.pixelplumbing.com/api-constructor/)
+y [limitación de peticiones en Nginx](https://nginx.org/en/docs/http/ngx_http_limit_req_module.html).
+
 ## Scripts
 
 ```bash

@@ -7,6 +7,7 @@ import { slugify } from '@/app/lib/utils';
 import { generarThumbYDetailWebp } from '@/app/lib/product-image-sharp';
 import { productImageId, productImagesDir } from '@/app/lib/product-image-files';
 import { authorizeProductImages } from '@/app/lib/product-image-admin';
+import { acquireImageUpload, imageErrorResponse, imageSecurityLimits, imageStorageBudget, ImageRequestError, limitedImageBody, limitImageRequests } from '@/app/lib/product-image-security';
 
 /** sharp requiere runtime Node (no Edge). */
 export const runtime = 'nodejs';
@@ -26,6 +27,7 @@ type FileError = { index: number; message: string };
  * POST /api/upload-cleanup tras guardar el producto (sincroniza carpeta con imagenes_locales).
  */
 export async function POST(request: NextRequest) {
+  let releaseUpload: (() => void) | undefined;
   // Ante un fallo solo se retiran archivos de esta petición, nunca la carpeta completa:
   // otra subida simultánea puede haber escrito en el mismo producto.
   const writtenFiles: string[] = [];
@@ -44,6 +46,9 @@ export async function POST(request: NextRequest) {
   try {
     const auth = await authorizeProductImages(request);
     if (auth.response) return auth.response;
+    limitImageRequests(auth.userId, true);
+    releaseUpload = acquireImageUpload();
+    const limits = imageSecurityLimits();
     const contentType = request.headers.get('content-type') || '';
     if (!contentType.includes('multipart/form-data')) {
       return NextResponse.json(
@@ -52,7 +57,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const formData = await request.formData();
+    // Contar bytes del stream antes de parsear multipart, incluso sin Content-Length.
+    const body = await limitedImageBody(request, limits.requestBytes);
+    let formData: FormData;
+    try { formData = await new Response(new Uint8Array(body), { headers: { 'Content-Type': contentType } }).formData(); }
+    catch { throw new ImageRequestError(400, 'El formulario de imágenes no es válido.'); }
     const nombreRaw = formData.get('nombre_producto');
     const productoIdRaw = formData.get('producto_id');
 
@@ -90,6 +99,7 @@ export async function POST(request: NextRequest) {
     }
 
     const files = formData.getAll('files').filter((x): x is File => x instanceof File);
+    if (files.length > limits.files) throw new ImageRequestError(413, `Puedes subir máximo ${limits.files} imágenes por solicitud.`);
     if (files.length === 0) {
       return NextResponse.json(
         {
@@ -137,12 +147,20 @@ export async function POST(request: NextRequest) {
 
       try {
         const buffer = Buffer.from(await file.arrayBuffer());
-        const meta = await sharp(buffer).metadata();
+        const meta = await sharp(buffer, { limitInputPixels: limits.pixels, pages: 1 }).metadata();
         if (!meta.width || !meta.height) {
           fileErrors.push({
             index,
             message: 'Imagen inválida: no se pudieron obtener dimensiones',
           });
+          continue;
+        }
+        if (meta.width * (meta.pageHeight || meta.height) > limits.pixels) {
+          fileErrors.push({ index, message: `La imagen supera ${limits.pixels / 1_000_000} megapíxeles` });
+          continue;
+        }
+        if (!['jpeg', 'png', 'gif', 'webp', 'heif'].includes(meta.format || '')) {
+          fileErrors.push({ index, message: 'El contenido real del archivo no es un formato de imagen permitido' });
           continue;
         }
         buffers.push(buffer);
@@ -165,7 +183,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const slug = slugify(nombreRaw.trim());
+    const slug = slugify(nombreRaw.trim()).slice(0, 80);
     if (!slug) {
       return NextResponse.json(
         { success: false, error: 'nombre_producto no genera un slug válido para la URL' },
@@ -175,6 +193,8 @@ export async function POST(request: NextRequest) {
 
     // El ID no cambia al editar el nombre. Las fotos antiguas mantienen sus URLs originales.
     const folderName = productoId;
+    const reserveStorage = await imageStorageBudget(productoId);
+    await reserveStorage(0);
     const destDir = productImagesDir(productoId);
     await mkdir(destDir, { recursive: true });
 
@@ -193,6 +213,7 @@ export async function POST(request: NextRequest) {
 
       try {
         const { thumbBuf, detailBuf } = await generarThumbYDetailWebp(buffer);
+        await reserveStorage(thumbBuf.length + detailBuf.length);
 
         const thumbPath = path.join(/* turbopackIgnore: true */ destDir, thumbName);
         const detailPath = path.join(/* turbopackIgnore: true */ destDir, detailName);
@@ -205,21 +226,12 @@ export async function POST(request: NextRequest) {
         });
       } catch (perFileErr) {
         await Promise.all(writtenFiles.map((file) => unlink(file).catch(() => {})));
-        const detail =
-          perFileErr instanceof Error ? perFileErr.message : 'Error desconocido';
         console.error('[api/upload] process index', n, perFileErr);
-        return NextResponse.json(
-          {
-            success: false,
-            error: `Falló el procesamiento de la imagen en la posición ${n}`,
-            failedIndex: n,
-            detail,
-          },
-          { status: 500 },
-        );
+        return imageErrorResponse(perFileErr);
       }
     }
 
+    console.info('[imagenes] Subida completada', { usuario: auth.userId, producto: productoId, fotos: imagenesLocales.length });
     return NextResponse.json({
       success: true,
       imagenes_locales: imagenesLocales,
@@ -228,7 +240,8 @@ export async function POST(request: NextRequest) {
   } catch (err) {
     await Promise.all(writtenFiles.map((file) => unlink(file).catch(() => {})));
     console.error('[api/upload]', err);
-    const message = err instanceof Error ? err.message : 'Error interno al procesar la subida';
-    return NextResponse.json({ success: false, error: message }, { status: 500 });
+    return imageErrorResponse(err);
+  } finally {
+    releaseUpload?.();
   }
 }

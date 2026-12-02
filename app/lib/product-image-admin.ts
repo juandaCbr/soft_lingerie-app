@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
+import { imageErrorResponse, limitImageRequests } from './product-image-security';
 
 /** Valida el token con Auth y consulta el perfil con RLS; nunca usa Storage ni service role. */
 export async function authorizeProductImages(request: Request) {
@@ -11,7 +12,9 @@ export async function authorizeProductImages(request: Request) {
   });
   const { data: { user }, error } = await client.auth.getUser(token);
   if (error || !user) return { response: NextResponse.json({ success: false, error: 'Sesión inválida o vencida' }, { status: 401 }) };
+  try { limitImageRequests(user.id); }
+  catch (error) { return { response: imageErrorResponse(error) }; }
   const { data: perfil, error: perfilError } = await client.from('perfiles').select('es_admin').eq('id', user.id).single();
   if (perfilError || !perfil?.es_admin) return { response: NextResponse.json({ success: false, error: 'No autorizado' }, { status: 403 }) };
-  return { client };
+  return { client, userId: user.id };
 }

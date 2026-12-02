@@ -5,6 +5,7 @@
  * - Detail con tope de tamaño en bytes (calidad adaptativa).
  */
 import sharp, { type Sharp } from 'sharp';
+import { imageSecurityLimits } from './product-image-limits';
 
 /** Ancho máximo en px; la altura la calcula Sharp manteniendo proporción. */
 export const PRODUCT_IMAGE_THUMB_WIDTH = 250;
@@ -14,7 +15,8 @@ export const PRODUCT_IMAGE_WEBP_QUALITY_THUMB = 78;
 export const PRODUCT_IMAGE_DETAIL_MAX_BYTES = 100 * 1024;
 
 export function pipelineOrientado(buffer: Buffer): Sharp {
-  return sharp(buffer).rotate();
+  // El límite debe aplicarse tanto al validar metadata como al decodificar para convertir.
+  return sharp(buffer, { limitInputPixels: imageSecurityLimits().pixels, pages: 1 }).timeout({ seconds: 15 }).rotate();
 }
 
 export async function webpDetailBajoTope(

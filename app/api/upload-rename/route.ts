@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { authorizeProductImages } from '@/app/lib/product-image-admin';
 import { productImageId } from '@/app/lib/product-image-files';
+import { imageErrorResponse, imageJsonBody } from '@/app/lib/product-image-security';
 
 export const runtime = 'nodejs';
 
@@ -11,7 +12,7 @@ export async function POST(request: Request) {
   try {
     const auth = await authorizeProductImages(request);
     if (auth.response) return auth.response;
-    const body = await request.json();
+    const body = await imageJsonBody(request);
     let id: string;
     try {
       id = productImageId(body.producto_id);
@@ -23,6 +24,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: true, changed: false, message: 'Las imágenes conservan sus rutas al cambiar el nombre' });
   } catch (error) {
     console.error('[api/upload-rename]', error);
-    return NextResponse.json({ success: false, error: 'No se pudo comprobar el producto' }, { status: 500 });
+    return imageErrorResponse(error);
   }
 }

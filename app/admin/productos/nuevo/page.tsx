@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { Upload, Loader2, Tag, ArrowLeft, X, Palette, Hash, DollarSign, List, Ruler, Plus } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { uploadConReintento, limpiarImagenesProducto } from '@/app/lib/upload-with-retry';
+import { prepararFotosProducto } from '@/app/lib/comprimir-imagen';
 import type { ImagenLocal } from '@/app/lib/image-helper';
 import { slugify } from '@/app/lib/utils';
 import CrearCategoriaInline, { agregarCategoria } from '@/components/admin/CrearCategoriaInline';
@@ -109,67 +110,23 @@ const handleTallaToggle = (id: string) => {
     }
   };
 
-  const compressImage = (file: File): Promise<File> => {
-    return new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.readAsDataURL(file);
-      reader.onerror = () => resolve(file); // Si falla, devolvemos el original para no trabar
-      reader.onload = (event) => {
-        const img = new Image();
-        img.onerror = () => resolve(file);
-        img.src = event.target?.result as string;
-        img.onload = () => {
-          const canvas = document.createElement('canvas');
-          let width = img.width;
-          let height = img.height;
-          const maxDim = 1200;
-
-          if (width > height && width > maxDim) {
-            height *= maxDim / width;
-            width = maxDim;
-          } else if (height > maxDim) {
-            width *= maxDim / height;
-            height = maxDim;
-          }
-
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          ctx?.drawImage(img, 0, 0, width, height);
-          
-          canvas.toBlob((blob) => {
-            if (blob) {
-              const compressedFile = new File([blob], file.name, {
-                type: 'image/jpeg',
-                lastModified: Date.now(),
-              });
-              resolve(compressedFile);
-            } else {
-              resolve(file);
-            }
-          }, 'image/jpeg', 0.8);
-        };
-      };
-    });
-  };
-
   const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     if (files.length > 0) {
       setLoading(true); // Bloqueamos el botón de publicar mientras procesa
       toast.loading('Optimizando imágenes una a una...', { id: 'img-opt' });
       
-      const optimizedFiles: File[] = [];
-      for (const file of files) {
-        const optimized = await compressImage(file);
-        optimizedFiles.push(optimized);
-      }
+      // Reduce cada foto en el navegador (una de 70 MB queda en ~300 KB); las que no se pueden abrir se avisan
+      const { listas: optimizedFiles, rechazadas } = await prepararFotosProducto(files);
+      e.target.value = ''; // permite volver a elegir la misma foto
 
       setArchivosImagenes(prev => [...prev, ...optimizedFiles]);
       const nuevasPrev = optimizedFiles.map(file => URL.createObjectURL(file));
       setPrevisualizaciones(prev => [...prev, ...nuevasPrev]);
-      
-      toast.success('Imágenes listas', { id: 'img-opt' });
+
+      if (optimizedFiles.length > 0) toast.success('Imágenes listas', { id: 'img-opt' });
+      else toast.dismiss('img-opt');
+      rechazadas.forEach((msg) => toast.error(msg, { duration: 12000 }));
       setLoading(false);
     }
   };

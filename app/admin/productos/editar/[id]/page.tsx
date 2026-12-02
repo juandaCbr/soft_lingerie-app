@@ -6,8 +6,8 @@ import { supabase } from '@/app/lib/supabase';
 import { ArrowLeft, Save, Loader2, X, Plus, ChevronDown, Image as ImageIcon, Ruler, Hash, AlertTriangle, Palette } from 'lucide-react';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
-import { uploadConReintento } from '@/app/lib/upload-with-retry';
-import { normalizeImagenesLocales } from '@/app/lib/image-helper';
+import { uploadConReintento, limpiarImagenesProducto } from '@/app/lib/upload-with-retry';
+import { normalizeImagenesLocales, type ImagenLocal } from '@/app/lib/image-helper';
 import { slugify } from '@/app/lib/utils';
 import CrearCategoriaInline, { agregarCategoria } from '@/components/admin/CrearCategoriaInline';
 import { camposSoloCatalogo, SoloCatalogoSelector } from '@/components/admin/SoloCatalogo';
@@ -26,9 +26,8 @@ export default function EditarProductoPage() {
   const [precio, setPrecio] = useState("");
   const [categoria, setCategoria] = useState("");
   const [descripcion, setDescripcion] = useState(""); 
-  const [nombreInicial, setNombreInicial] = useState("");
+  const [imagenesGuardadas, setImagenesGuardadas] = useState<ImagenLocal[]>([]);
   const [imagenesLocales, setImagenesLocales] = useState<{ thumb: string; detail: string }[]>([]);
-  const [imagenesUrls, setImagenesUrls] = useState<string[]>([]);
   const [nuevasImagenes, setNuevasImagenes] = useState<File[]>([]);
   const [previsualizaciones, setPrevisualizaciones] = useState<string[]>([]);
   // Índices de imagenesLocales que no cargan (404 / archivo no disponible en este equipo)
@@ -75,11 +74,10 @@ export default function EditarProductoPage() {
       if (error) throw error;
       if (data) {
         setNombre(data.nombre || "");
-        setNombreInicial((data.nombre || "").trim());
+        setImagenesGuardadas(normalizeImagenesLocales(data.imagenes_locales));
         setPrecio(data.precio?.toString() || "0");
         setCategoria(data.categoria || "");
         setDescripcion(data.descripcion || ""); 
-        setImagenesUrls(Array.isArray(data.imagenes_urls) ? data.imagenes_urls : []);
         setImagenesLocales(normalizeImagenesLocales(data.imagenes_locales));
         setRotasLocales(new Set());
         setGrupoId(data.grupo_id != null && data.grupo_id !== '' ? String(data.grupo_id) : '');
@@ -220,11 +218,11 @@ export default function EditarProductoPage() {
 
   /**
    * Guardado del producto (orden del flujo):
-   * 1) Si cambió el nombre → renombrar carpeta y .webp en disco (/api/upload-rename).
-   * 2) Si hay fotos nuevas → subir con /api/upload (indice_inicio según cuántas locales queden).
-   * 3) Persistir fila en Supabase (imagenes_urls legacy + imagenes_locales).
+   * 1) Cambiar el nombre no mueve archivos: las URLs siguen válidas si falla el guardado.
+   * 2) Si hay fotos nuevas → subir con /api/upload, sin tocar las existentes.
+   * 3) Persistir solo las referencias locales en Supabase (los archivos viven en UPLOAD_DIR).
    * 4) /api/upload-cleanup → quitar del disco los .webp que ya no están en imagenes_locales.
-   * 5) Sincronizar producto_tallas (delete + insert).
+   * 5) Sincronizar producto_tallas con upsert diff.
    */
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -238,39 +236,10 @@ export default function EditarProductoPage() {
     }
 
     setSaving(true);
+    let imagenesSubidas: ImagenLocal[] = [];
+    let productoGuardado = false;
     try {
-      /* --- Flujo anterior: nuevas fotos solo a Supabase Storage ---
-      const urlsNuevasSubidas = [];
-      for (const file of nuevasImagenes) {
-        const fileName = `${Date.now()}-${file.name.replace(/\s+/g, '-')}`;
-        const { data, error } = await supabase.storage.from('productos').upload(`lenceria/${fileName}`, file);
-        if (error) throw error;
-        const { data: { publicUrl } } = supabase.storage.from('productos').getPublicUrl(data.path);
-        urlsNuevasSubidas.push(publicUrl);
-      }
-      const listaFinalUrls = [...imagenesUrls, ...urlsNuevasSubidas];
-      */
-
       let localesMut = [...imagenesLocales];
-
-      if (nombre.trim() !== nombreInicial.trim()) {
-        const rr = await fetch('/api/upload-rename', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            producto_id: idProducto,
-            nombre_anterior: nombreInicial,
-            nombre_nuevo: nombre,
-          }),
-        });
-        const rj = await rr.json();
-        if (!rr.ok || !rj.success) {
-          throw new Error(rj.error || 'Error al renombrar carpeta de imágenes');
-        }
-        if (rj.changed && Array.isArray(rj.imagenes_locales)) {
-          localesMut = normalizeImagenesLocales(rj.imagenes_locales);
-        }
-      }
 
       if (nuevasImagenes.length > 0) {
         const fd = new FormData();
@@ -283,10 +252,10 @@ export default function EditarProductoPage() {
         if (!ok || !json.success) {
           throw new Error(json.error || 'Error al subir nuevas imágenes');
         }
-        localesMut = [...localesMut, ...normalizeImagenesLocales(json.imagenes_locales || [])];
+        imagenesSubidas = normalizeImagenesLocales(json.imagenes_locales || []);
+        if (imagenesSubidas.length === 0) throw new Error('El servidor no devolvió las imágenes subidas');
+        localesMut = [...localesMut, ...imagenesSubidas];
       }
-
-      const listaFinalUrls = [...imagenesUrls];
 
       const cleanId = parseInt(idProducto);
       
@@ -302,34 +271,24 @@ export default function EditarProductoPage() {
         grupo_id: grupoId.trim() || null,
         destacado_home: destacadoHome,
         ...camposSoloCatalogo({ disponible: soloCatalogoDisponible, solo: soloCatalogo, antes: soloCatalogoAntes }),
-        imagenes_urls: listaFinalUrls,
+        imagenes_urls: [],
         imagenes_locales: localesMut.length > 0 ? localesMut : null,
-      }).eq('id', cleanId);
+      }).eq('id', cleanId).select('id').single();
 
-      if (error) throw error;
+      if (error) throw new Error('No se pudieron guardar los datos y referencias del producto: ' + error.message);
+      productoGuardado = true;
 
       /*
        * Limpieza de disco (upload-cleanup): /api/upload solo añade archivos; al quitar fotos en el
        * formulario, la BD ya refleja el array final pero podían quedar .webp huérfanos en la carpeta.
-       * Tras persistir el producto, borramos del FS todo .webp en productos/{slug}-{id} que no esté
-       * en imagenes_locales. Detalle: app/api/upload-cleanup/route.ts
+       * Solo se proponen fotos del estado guardado anterior. La API comprueba la BD antes
+       * de borrar; no barre carpetas ni elimina fotos de otras subidas simultáneas.
        */
       try {
-        const cleanupRes = await fetch('/api/upload-cleanup', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            producto_id: cleanId,
-            nombre_producto: nombre,
-            imagenes_locales: localesMut.length > 0 ? localesMut : [],
-          }),
-        });
-        const cleanupJson = await cleanupRes.json();
-        if (!cleanupRes.ok || !cleanupJson.success) {
-          console.warn('[editar producto] Limpieza de uploads:', cleanupJson?.error ?? cleanupRes.status);
-        }
+        await limpiarImagenesProducto(cleanId, imagenesGuardadas);
       } catch (cleanupErr) {
         console.warn('[editar producto] Limpieza de uploads (red):', cleanupErr);
+        toast.error('Producto guardado; quedó pendiente retirar del disco algunas fotos eliminadas.');
       }
 
       // --- Sincronización de tallas: upsert diff (no DELETE+INSERT masivo) ---
@@ -405,7 +364,7 @@ export default function EditarProductoPage() {
       previsualizaciones.forEach((u) => URL.revokeObjectURL(u));
       setNuevasImagenes([]);
       setPrevisualizaciones([]);
-      setNombreInicial(nombre.trim());
+      setImagenesGuardadas(localesMut);
       setImagenesLocales(localesMut);
 
       try {
@@ -423,6 +382,10 @@ export default function EditarProductoPage() {
       router.push("/admin/productos");
       router.refresh();
     } catch (error: any) {
+      if (!productoGuardado) {
+        try { await limpiarImagenesProducto(idProducto, imagenesSubidas); }
+        catch (cleanupError) { console.warn('[editar producto] Limpieza pendiente:', cleanupError); }
+      }
       console.error("Error al guardar producto:", error);
       toast.error(`Error al guardar cambios: ${error.message || "Error desconocido"}`);
     } finally {
@@ -510,12 +473,6 @@ export default function EditarProductoPage() {
                   </div>
                 );
               })}
-              {imagenesUrls.map((url, i) => (
-                <div key={`old-${i}`} className="relative aspect-square">
-                  <img src={url} className="w-full h-full object-cover rounded-2xl border shadow-inner" alt="Prenda" onError={(e) => { e.currentTarget.src = '/images/placeholder.svg'; }} />
-                  <button type="button" onClick={() => setImagenesUrls(imagenesUrls.filter(u => u !== url))} className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full p-1.5 shadow-lg"><X size={12} strokeWidth={3} /></button>
-                </div>
-              ))}
               {previsualizaciones.map((url, i) => (
                 <div key={`new-${i}`} className="relative aspect-square">
                   <img src={url} className="w-full h-full object-cover rounded-2xl border-2 border-[#4a1d44]/20 opacity-60" alt="Nueva" />

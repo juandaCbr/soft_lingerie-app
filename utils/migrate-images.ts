@@ -54,7 +54,8 @@ if (!SUPABASE_URL || !SERVICE_KEY) {
 
 const supabase = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
 
-const UPLOAD_ROOT = path.join(process.cwd(), UPLOAD_DIR);
+// Herramienta histórica: también debe respetar el volumen absoluto del VPS.
+const UPLOAD_ROOT = path.resolve(UPLOAD_DIR);
 const FETCH_TIMEOUT_MS = 30_000;
 
 type ImagenLocal = { thumb: string; detail: string };

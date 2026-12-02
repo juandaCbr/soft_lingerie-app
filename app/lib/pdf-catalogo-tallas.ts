@@ -5,6 +5,7 @@ import path from "node:path";
 import { formatoPrecio, type PrendaTalla, type TallaCatalogo } from "./catalogo-tallas";
 import { getSiteUrl } from "./site-url";
 import { CONTACT_WHATSAPP_NUMBER } from "./contacto";
+import { uploadRootDir } from "./product-image-files";
 
 /**
  * Arma el PDF del catálogo de una talla (A4, 3 x 3 prendas por página) con la paleta de la marca.
@@ -53,8 +54,7 @@ async function cargarFoto(src: string, origen: string): Promise<Buffer> {
   if (rutaPublica.startsWith("/uploads/")) {
     // En el VPS las fotos viven fuera del repositorio. Leerlas directamente evita
     // depender del dominio/puerto que Next.js recibe detrás del proxy inverso.
-    const raw = process.env.UPLOAD_DIR?.trim() || "uploads";
-    const root = path.resolve(/* turbopackIgnore: true */ raw.replace(/^\.\//, ""));
+    const root = uploadRootDir();
     const relativa = decodeURIComponent(rutaPublica.split(/[?#]/, 1)[0].slice("/uploads/".length));
     const requested = path.resolve(/* turbopackIgnore: true */ root, relativa);
     const rootWithSep = root.endsWith(path.sep) ? root : `${root}${path.sep}`;

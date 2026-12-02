@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test:images": "node --test scripts/product-images.test.cjs",
     "migrate:images": "tsx utils/migrate-images.ts"
   },
   "dependencies": {

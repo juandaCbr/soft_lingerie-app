@@ -187,7 +187,7 @@ soft_lingerie-app/
 
 ### Storage
 
-- Bucket `productos` en Supabase Storage (usado en edición de productos admin).
+- Supabase Storage no se utiliza para crear ni editar imágenes. Las URLs remotas solo se conservan como compatibilidad de lectura histórica.
 - Imágenes principales del catálogo: **`imagenes_locales`** en disco local (`UPLOAD_DIR`) servidas vía `/uploads/*`.
 
 ---
@@ -297,7 +297,10 @@ Guardado como JSON en `ventas_realizadas.detalle_compra`: líneas de producto (i
 
 ## Imágenes
 
-- **Subida:** `POST /api/upload` → `UPLOAD_DIR/productos/{slug}-{id}/` con variantes `thumb` (250px) y `detail` (700px, ≤100KB WebP) vía `app/lib/product-image-sharp.ts`.
+- **Subida:** `POST /api/upload` → `UPLOAD_DIR/productos/{id}/` con variantes `thumb` (250px) y `detail` (700px, ≤100KB WebP) vía `app/lib/product-image-sharp.ts`. La carpeta es estable por ID: cambiar el nombre no mueve archivos. Las carpetas históricas `{slug}-{id}` siguen siendo válidas.
+- **Seguridad:** subida, limpieza y compatibilidad de renombrado validan token Bearer y `perfiles.es_admin`. El cliente usa `fetchImagenesAdmin` / `uploadConReintento`.
+- **Limpieza:** solo propone fotos del estado anterior (`imagenes_anteriores`) y contrasta `productos.imagenes_locales` antes de borrar; nunca barre una carpeta a partir de una lista vacía del formulario.
+- **Alta incompleta:** se crea oculta y guarda color/tallas antes de subir fotos; se publica al persistir sus referencias. Si falla, queda como borrador para recuperación en edición.
 - **Referencias en DB:** campo JSON `imagenes_locales` en `productos` (`{ thumb, detail }[]`).
 - **Helper:** `app/lib/image-helper.ts` — resuelve URL local vs Supabase Storage vs placeholder. inicialmente se usó Supabase Storage pero se cambió a local para optimizar el rendimiento y el uso de recursos.
 - **next/image:** patrones remotos para Supabase Storage, localhost y `NEXT_PUBLIC_SITE_URL` en `next.config.ts`.

@@ -5,7 +5,8 @@ import { supabase } from '@/app/lib/supabase';
 import { useRouter } from 'next/navigation';
 import { Upload, Loader2, Tag, ArrowLeft, X, Palette, Hash, DollarSign, List, Ruler, Plus } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { uploadConReintento } from '@/app/lib/upload-with-retry';
+import { uploadConReintento, limpiarImagenesProducto } from '@/app/lib/upload-with-retry';
+import type { ImagenLocal } from '@/app/lib/image-helper';
 import { slugify } from '@/app/lib/utils';
 import CrearCategoriaInline, { agregarCategoria } from '@/components/admin/CrearCategoriaInline';
 import { camposSoloCatalogo, SoloCatalogoSelector, useSoloCatalogoDisponible } from '@/components/admin/SoloCatalogo';
@@ -184,7 +185,7 @@ const handleTallaToggle = (id: string) => {
 
   /**
    * Alta: insert mínimo en `productos` para obtener id → /api/upload con ese id → update con imagenes_locales.
-   * Luego color y tallas (orden acorde a las FKs).
+   * Guarda color y tallas antes de subir; publica solo cuando las referencias quedan listas.
    *
    * Si el upload falla DESPUÉS de que el producto ya fue insertado en Supabase, no tiramos
    * error genérico (el usuario podría volver a hacer submit y crear un duplicado). En su lugar
@@ -211,6 +212,7 @@ const handleTallaToggle = (id: string) => {
     // Guardamos el id del producto recién creado; si falla algo posterior
     // redirigimos a editar en vez de lanzar un error que provoque re-submit duplicado.
     let productoRecienCreado: string | null = null;
+    let imagenesSubidas: ImagenLocal[] = [];
 
     try {
       const stockTotal = Object.values(stocksPorTalla).reduce((a, b) => Number(a) + Number(b || 0), 0);
@@ -225,7 +227,9 @@ const handleTallaToggle = (id: string) => {
           categoria: formData.categoria,
           grupo_id: formData.grupo_id.trim() || null,
           destacado_home: formData.destacado_home,
-          ...camposSoloCatalogo({ disponible: soloCatalogoDisponible, solo: formData.solo_catalogo }),
+          ...camposSoloCatalogo({ disponible: soloCatalogoDisponible, solo: false }),
+          // Una subida fallida nunca debe publicar un producto incompleto.
+          activo: false,
           imagenes_urls: [],
           imagenes_locales: [],
         }])
@@ -235,43 +239,6 @@ const handleTallaToggle = (id: string) => {
       if (dbError) throw dbError;
 
       productoRecienCreado = String(nuevoProducto.id);
-
-      // --- Subida de imágenes ---
-      if (archivosImagenes.length > 0) {
-        const fd = new FormData();
-        fd.append('nombre_producto', formData.nombre);
-        fd.append('producto_id', productoRecienCreado);
-        fd.append('indice_inicio', '1');
-        archivosImagenes.forEach((f) => fd.append('files', f));
-
-        let uploadOk = false;
-        try {
-          const { ok, json } = await uploadConReintento(fd);
-          if (ok && json.success) {
-            const imagenesLocales: { thumb: string; detail: string }[] = json.imagenes_locales || [];
-            const { error: upErr } = await supabase
-              .from('productos')
-              .update({ imagenes_locales: imagenesLocales, imagenes_urls: [] })
-              .eq('id', nuevoProducto.id);
-            if (!upErr) uploadOk = true;
-          } else {
-            console.error('[nuevo producto] upload error:', json.error);
-          }
-        } catch (uploadErr) {
-          console.error('[nuevo producto] upload fetch error:', uploadErr);
-        }
-
-        if (!uploadOk) {
-          // El producto quedó creado sin imágenes; llevamos al usuario a editarlo para que
-          // pueda añadir las fotos sin riesgo de crear un duplicado.
-          toast.error(
-            `Producto creado (ID ${productoRecienCreado}), pero las imágenes no se pudieron subir. Redirigiendo a edición...`,
-            { duration: 5000 },
-          );
-          setTimeout(() => router.push(`/admin/productos/editar/${productoRecienCreado}`), 2000);
-          return;
-        }
-      }
 
       // --- Color ---
       const { error: colorError } = await supabase
@@ -293,6 +260,30 @@ const handleTallaToggle = (id: string) => {
 
       if (tallasError) throw tallasError;
 
+      // Los bytes van únicamente al disco; Supabase almacena las rutas públicas.
+      const fd = new FormData();
+      fd.append('nombre_producto', formData.nombre);
+      fd.append('producto_id', productoRecienCreado);
+      fd.append('indice_inicio', '1');
+      archivosImagenes.forEach((file) => fd.append('files', file));
+      const { ok, json } = await uploadConReintento(fd);
+      if (!ok || !json.success || !json.imagenes_locales?.length) {
+        throw new Error(json.error || 'El servidor no devolvió las imágenes subidas');
+      }
+      imagenesSubidas = json.imagenes_locales;
+      const { error: referenciasError } = await supabase.from('productos')
+        .update({
+          imagenes_locales: imagenesSubidas,
+          imagenes_urls: [],
+          activo: !formData.solo_catalogo,
+          ...camposSoloCatalogo({ disponible: soloCatalogoDisponible, solo: formData.solo_catalogo }),
+        })
+        .eq('id', nuevoProducto.id).select('id').single();
+      if (referenciasError) {
+        console.error('[nuevo producto] Error al guardar referencias:', referenciasError);
+        throw new Error('Las fotos se subieron al disco, pero no se pudieron guardar sus referencias: ' + referenciasError.message);
+      }
+
       try {
         const productPath = `/productos/${slugify(formData.nombre.trim())}-${nuevoProducto.id}`;
         await fetch('/api/admin/revalidate-display', {
@@ -310,14 +301,18 @@ const handleTallaToggle = (id: string) => {
       window.scrollTo({ top: 0, behavior: 'smooth' });
 
     } catch (error: any) {
+      console.error('[nuevo producto] Error al completar el producto:', error);
       // Si el producto ya fue creado, redirigir a edición en lugar de dejar el formulario
       // en estado que permita un segundo submit (y un duplicado).
       if (productoRecienCreado) {
+        // Ante un fallo, solo descartar esta subida. La API conserva fotos ya referenciadas.
+        try { await limpiarImagenesProducto(productoRecienCreado, imagenesSubidas); }
+        catch (cleanupError) { console.warn('[nuevo producto] Limpieza pendiente:', cleanupError); }
         toast.error(
-          `Error al completar el producto. Redirigiendo a edición (ID ${productoRecienCreado})...`,
+          `Producto ${productoRecienCreado}: ${error.message || 'Error desconocido'}. Revisa el borrador en edición.`,
           { duration: 5000 },
         );
-        setTimeout(() => router.push(`/admin/productos/editar/${productoRecienCreado}`), 2000);
+        router.push(`/admin/productos/editar/${productoRecienCreado}`);
       } else {
         toast.error(error.message || 'Error al publicar');
       }

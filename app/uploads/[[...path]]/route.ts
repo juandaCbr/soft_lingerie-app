@@ -1,6 +1,7 @@
 import { readFile } from 'fs/promises';
 import path from 'path';
 import { NextRequest } from 'next/server';
+import { uploadRootDir } from '@/app/lib/product-image-files';
 
 export const runtime = 'nodejs';
 
@@ -13,14 +14,6 @@ const MIME: Record<string, string> = {
   '.avif': 'image/avif',
   '.svg': 'image/svg+xml',
 };
-
-function uploadRootDir(): string {
-  const raw = process.env.UPLOAD_DIR?.trim() || 'uploads';
-  const normalized = raw.replace(/^\.\//, '');
-  // UPLOAD_DIR puede ser un volumen absoluto fuera del proyecto. Turbopack no
-  // debe intentar incluir ese árbol dinámico dentro del artefacto de despliegue.
-  return path.resolve(/* turbopackIgnore: true */ normalized);
-}
 
 /**
  * Sirve archivos bajo UPLOAD_DIR para URLs /uploads/...

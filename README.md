@@ -51,6 +51,17 @@ cp .env_example .env
 | `NEXT_PUBLIC_SITE_URL` | URL pública del sitio |
 | `UPLOAD_DIR` | Ruta local para subidas de imágenes |
 
+Las imágenes se almacenan en el disco del servidor, nunca en Supabase Storage.
+En local puede usarse `UPLOAD_DIR=./uploads`; en el VPS configura una ruta absoluta
+del sistema de archivos (por ejemplo `/srv/soft-lingerie/uploads`), no una URL HTTP.
+El usuario que ejecuta Next.js necesita permisos de lectura y escritura en ese volumen persistente.
+Las nuevas fotos quedan bajo `productos/{id}/`; las carpetas antiguas siguen funcionando
+y cambiar el nombre de una prenda no mueve sus archivos. Supabase guarda las referencias
+`/uploads/...` en `productos.imagenes_locales`.
+
+Si falla el alta, el producto queda oculto como borrador. Revisa sus datos e imágenes
+en edición y, una vez completo, actívalo desde la lista de productos.
+
 No subas `.env` al repositorio; solo `.env_example` sirve como plantilla.
 
 ## Scripts
@@ -60,6 +71,7 @@ npm run dev    # Servidor de desarrollo → http://localhost:3000
 npm run build  # Compilación de producción
 npm run start  # Ejecutar build en producción
 npm run lint   # ESLint
+npm run test:images # Regresión de imágenes: disco temporal, sin red ni base de datos real
 ```
 
 ## Despliegue

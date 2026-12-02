@@ -1,5 +1,6 @@
 import { readFile } from 'fs/promises';
 import path from 'path';
+import { carpetaUploads } from '@/app/lib/upload-dir';
 import { NextRequest } from 'next/server';
 
 export const runtime = 'nodejs';
@@ -14,14 +15,6 @@ const MIME: Record<string, string> = {
   '.svg': 'image/svg+xml',
 };
 
-function uploadRootDir(): string {
-  const raw = process.env.UPLOAD_DIR?.trim() || 'uploads';
-  const normalized = raw.replace(/^\.\//, '');
-  // UPLOAD_DIR puede ser un volumen absoluto fuera del proyecto. Turbopack no
-  // debe intentar incluir ese árbol dinámico dentro del artefacto de despliegue.
-  return path.resolve(/* turbopackIgnore: true */ normalized);
-}
-
 /**
  * Sirve archivos bajo UPLOAD_DIR para URLs /uploads/...
  * Sin este handler, /uploads/* devuelve 404 (la carpeta no está en public/).
@@ -35,7 +28,7 @@ export async function GET(
     return new Response('Not Found', { status: 404 });
   }
 
-  const root = uploadRootDir();
+  const root = carpetaUploads();
   const resolvedRoot = path.resolve(/* turbopackIgnore: true */ root);
   const requested = path.resolve(path.join(/* turbopackIgnore: true */ root, ...segments));
 

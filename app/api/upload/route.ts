@@ -6,6 +6,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import sharp from 'sharp';
 import { slugify } from '@/app/lib/utils';
 import { generarThumbYDetailWebp } from '@/app/lib/product-image-sharp';
+import { carpetaUploads, mensajeErrorDisco } from '@/app/lib/upload-dir';
 
 /** sharp requiere runtime Node (no Edge). */
 export const runtime = 'nodejs';
@@ -14,14 +15,6 @@ const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif']);
 
 type FileError = { index: number; message: string };
-
-function uploadRootDir(): string {
-  const raw = process.env.UPLOAD_DIR?.trim() || 'uploads';
-  const normalized = raw.replace(/^\.\//, '');
-  // path.resolve maneja rutas absolutas (servidor VPS: UPLOAD_DIR=/home/…) y relativas (local: uploads).
-  // path.join en cambio concatena aunque el segundo argumento sea absoluto, produciendo rutas incorrectas.
-  return path.resolve(normalized);
-}
 
 /**
  * POST multipart → guarda en disco en uploads/productos/{slug}-{producto_id}/
@@ -158,7 +151,7 @@ export async function POST(request: NextRequest) {
     }
 
     const folderName = `${slug}-${productoId}`;
-    destDir = path.join(uploadRootDir(), 'productos', folderName);
+    destDir = path.join(carpetaUploads(), 'productos', folderName);
     if (!existsSync(destDir)) {
       await mkdir(destDir, { recursive: true });
       createdNewFolder = true;
@@ -194,11 +187,11 @@ export async function POST(request: NextRequest) {
         }
         const detail =
           perFileErr instanceof Error ? perFileErr.message : 'Error desconocido';
-        console.error('[api/upload] process index', n, perFileErr);
+        console.error('[api/upload] process index', n, 'UPLOAD_DIR =', carpetaUploads(), perFileErr);
         return NextResponse.json(
           {
             success: false,
-            error: `Falló el procesamiento de la imagen en la posición ${n}`,
+            error: mensajeErrorDisco(perFileErr) ?? `Falló el procesamiento de la imagen en la posición ${n}`,
             failedIndex: n,
             detail,
           },
@@ -216,8 +209,9 @@ export async function POST(request: NextRequest) {
     if (destDir && createdNewFolder) {
       await rm(destDir, { recursive: true, force: true }).catch(() => {});
     }
-    console.error('[api/upload]', err);
-    const message = err instanceof Error ? err.message : 'Error interno al procesar la subida';
+    console.error('[api/upload]', 'UPLOAD_DIR =', carpetaUploads(), err);
+    const message =
+      mensajeErrorDisco(err) ?? (err instanceof Error ? err.message : 'Error interno al procesar la subida');
     return NextResponse.json({ success: false, error: message }, { status: 500 });
   }
 }

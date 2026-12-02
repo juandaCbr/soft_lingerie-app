@@ -245,6 +245,7 @@ const handleTallaToggle = (id: string) => {
         archivosImagenes.forEach((f) => fd.append('files', f));
 
         let uploadOk = false;
+        let motivo = '';
         try {
           const { ok, json } = await uploadConReintento(fd);
           if (ok && json.success) {
@@ -254,10 +255,13 @@ const handleTallaToggle = (id: string) => {
               .update({ imagenes_locales: imagenesLocales, imagenes_urls: [] })
               .eq('id', nuevoProducto.id);
             if (!upErr) uploadOk = true;
+            else motivo = upErr.message;
           } else {
+            motivo = json.error || '';
             console.error('[nuevo producto] upload error:', json.error);
           }
         } catch (uploadErr) {
+          motivo = uploadErr instanceof Error ? uploadErr.message : '';
           console.error('[nuevo producto] upload fetch error:', uploadErr);
         }
 
@@ -265,10 +269,11 @@ const handleTallaToggle = (id: string) => {
           // El producto quedó creado sin imágenes; llevamos al usuario a editarlo para que
           // pueda añadir las fotos sin riesgo de crear un duplicado.
           toast.error(
-            `Producto creado (ID ${productoRecienCreado}), pero las imágenes no se pudieron subir. Redirigiendo a edición...`,
-            { duration: 5000 },
+            // El motivo real (tamaño, permisos de la carpeta, tiempo de espera…) ayuda a saber qué arreglar
+            `Producto creado (ID ${productoRecienCreado}), pero las imágenes no se pudieron subir${motivo ? `: ${motivo}` : ''}. Redirigiendo a edición...`,
+            { duration: 9000 },
           );
-          setTimeout(() => router.push(`/admin/productos/editar/${productoRecienCreado}`), 2000);
+          setTimeout(() => router.push(`/admin/productos/editar/${productoRecienCreado}`), 4000);
           return;
         }
       }

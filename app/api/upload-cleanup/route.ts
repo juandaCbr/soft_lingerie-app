@@ -14,16 +14,11 @@
 import { readdir, unlink } from 'fs/promises';
 import { existsSync } from 'fs';
 import path from 'path';
+import { carpetaUploads } from '@/app/lib/upload-dir';
 import { NextResponse } from 'next/server';
 import { slugify } from '@/app/lib/utils';
 
 export const runtime = 'nodejs';
-
-function uploadRootDir(): string {
-  const raw = process.env.UPLOAD_DIR?.trim() || 'uploads';
-  const normalized = raw.replace(/^\.\//, '');
-  return path.resolve(normalized);
-}
 
 function basenameFromPublicPath(u: string): string | null {
   const s = String(u || '').trim();
@@ -68,7 +63,7 @@ export async function POST(request: Request) {
       if (d) keep.add(d);
     }
 
-    const dir = path.join(uploadRootDir(), 'productos', `${slug}-${id}`);
+    const dir = path.join(carpetaUploads(), 'productos', `${slug}-${id}`);
     if (!existsSync(dir)) {
       return NextResponse.json({
         success: true,

@@ -6,16 +6,11 @@
 import { readdir, rename as fsRename } from 'fs/promises';
 import { existsSync } from 'fs';
 import path from 'path';
+import { carpetaUploads } from '@/app/lib/upload-dir';
 import { NextResponse } from 'next/server';
 import { slugify } from '@/app/lib/utils';
 
 export const runtime = 'nodejs';
-
-function uploadRootDir(): string {
-  const raw = process.env.UPLOAD_DIR?.trim() || 'uploads';
-  const normalized = raw.replace(/^\.\//, '');
-  return path.resolve(normalized);
-}
 
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -61,7 +56,7 @@ export async function POST(request: Request) {
       });
     }
 
-    const root = path.join(uploadRootDir(), 'productos');
+    const root = path.join(carpetaUploads(), 'productos');
     const oldDir = path.join(root, `${oldSlug}-${id}`);
     const newDir = path.join(root, `${newSlug}-${id}`);
 

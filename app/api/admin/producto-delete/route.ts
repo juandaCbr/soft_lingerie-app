@@ -15,19 +15,11 @@ import { cookies } from 'next/headers';
 import { rm } from 'fs/promises';
 import { existsSync } from 'fs';
 import path from 'path';
+import { carpetaUploads } from '@/app/lib/upload-dir';
 import { NextResponse } from 'next/server';
 import { slugify } from '@/app/lib/utils';
 
 export const runtime = 'nodejs';
-
-/** Alineado con /api/upload y upload-cleanup (UPLOAD_DIR opcional). */
-function uploadRootDir(): string {
-  const raw = process.env.UPLOAD_DIR?.trim() || 'uploads';
-  const normalized = raw.replace(/^\.\//, '');
-  // path.resolve conserva una ruta absoluta configurada en producción; path.join
-  // la convertiría erróneamente en una ruta relativa al proyecto.
-  return path.resolve(/* turbopackIgnore: true */ normalized);
-}
 
 /** Cliente con bypass RLS; solo usar después de validar que el caller es admin. */
 function getServiceClient() {
@@ -197,7 +189,7 @@ export async function POST(request: Request) {
   // --- Disco: misma convención que subida local ({slug}-{id}); no borra carpetas legacy con otro patrón ---
   const slug = slugify(nombre);
   if (slug) {
-    const dir = path.join(/* turbopackIgnore: true */ uploadRootDir(), 'productos', `${slug}-${pid}`);
+    const dir = path.join(/* turbopackIgnore: true */ carpetaUploads(), 'productos', `${slug}-${pid}`);
     if (existsSync(dir)) {
       try {
         await rm(dir, { recursive: true, force: true });

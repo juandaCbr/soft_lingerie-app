@@ -27,11 +27,11 @@ export function HomeHero() {
         </div>
 
         {/* Foto central (la del hero original, public/home.jpg, llevada a 2K): el rosado "se la come"
-            (bordes difuminados y multiplicada sobre el cielo). Más contraste en la prenda para que SOFT resalte. */}
+            (bordes difuminados y multiplicada sobre el cielo; opacidad completa y centro más amplio: la foto se ve sólida, pedido de la clienta). Más contraste en la prenda para que SOFT resalte. */}
         <div data-hero-layer="photo" className="absolute inset-0 z-0">
           <div
             data-depth="0.25"
-            className="absolute inset-x-[-14%] bottom-[6%] top-[-4%] [mask-image:radial-gradient(ellipse_48%_56%_at_50%_46%,black_42%,transparent_100%)] md:inset-x-[8%] md:bottom-[2%] md:top-[-4%]"
+            className="absolute inset-x-[-14%] bottom-[6%] top-[-4%] [mask-image:radial-gradient(ellipse_56%_64%_at_50%_46%,black_66%,transparent_100%)] md:inset-x-[8%] md:bottom-[2%] md:top-[-4%]"
           >
             <Image
               src="/images/hero-lenceria-2k.webp"
@@ -39,7 +39,7 @@ export function HomeHero() {
               fill
               preload
               sizes="(max-width: 768px) 112vw, 76vw"
-              className="object-cover object-[50%_46%] opacity-90 mix-blend-multiply [filter:contrast(1.12)_saturate(0.95)] motion-safe:animate-fade-up"
+              className="object-cover object-[50%_46%] mix-blend-multiply [filter:contrast(1.12)_saturate(0.95)] motion-safe:animate-fade-up"
             />
           </div>
         </div>

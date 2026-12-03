@@ -8,6 +8,7 @@ import Link from 'next/link';
 import toast from 'react-hot-toast';
 import { uploadConReintento, limpiarImagenesProducto } from '@/app/lib/upload-with-retry';
 import { normalizeImagenesLocales, type ImagenLocal } from '@/app/lib/image-helper';
+import { prepararImagenesProducto, validarImagenesProducto } from '@/app/lib/product-image-client';
 import { slugify } from '@/app/lib/utils';
 import CrearCategoriaInline, { agregarCategoria } from '@/components/admin/CrearCategoriaInline';
 import { camposSoloCatalogo, SoloCatalogoSelector } from '@/components/admin/SoloCatalogo';
@@ -127,67 +128,22 @@ export default function EditarProductoPage() {
 
   useEffect(() => { cargarProducto(); }, [cargarProducto]);
 
-  const compressImage = (file: File): Promise<File> => {
-    return new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.readAsDataURL(file);
-      reader.onerror = () => resolve(file);
-      reader.onload = (event) => {
-        const img = new Image();
-        img.onerror = () => resolve(file);
-        img.src = event.target?.result as string;
-        img.onload = () => {
-          const canvas = document.createElement('canvas');
-          let width = img.width;
-          let height = img.height;
-          const maxDim = 1200;
-
-          if (width > height && width > maxDim) {
-            height *= maxDim / width;
-            width = maxDim;
-          } else if (height > maxDim) {
-            width *= maxDim / height;
-            height = maxDim;
-          }
-
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          ctx?.drawImage(img, 0, 0, width, height);
-          
-          canvas.toBlob((blob) => {
-            if (blob) {
-              const compressedFile = new File([blob], file.name, {
-                type: 'image/jpeg',
-                lastModified: Date.now(),
-              });
-              resolve(compressedFile);
-            } else {
-              resolve(file);
-            }
-          }, 'image/jpeg', 0.8);
-        };
-      };
-    });
-  };
-
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files) {
-      const filesArray = Array.from(e.target.files);
-      setSaving(true); // Bloqueamos para evitar acciones mientras procesa
-      toast.loading('Optimizando imágenes...', { id: 'img-opt-edit' });
-      
-      const optimizedFiles: File[] = [];
-      for (const file of filesArray) {
-        const optimized = await compressImage(file);
-        optimizedFiles.push(optimized);
-      }
-
+    const input = e.currentTarget;
+    const files = Array.from(input.files || []);
+    if (!files.length || saving) return;
+    setSaving(true);
+    toast.loading('Preparando fotos...', { id: 'img-opt-edit' });
+    try {
+      const optimizedFiles = await prepararImagenesProducto(files, nuevasImagenes);
       setNuevasImagenes(prev => [...prev, ...optimizedFiles]);
       const newPreviews = optimizedFiles.map(file => URL.createObjectURL(file));
       setPrevisualizaciones(prev => [...prev, ...newPreviews]);
-      
       toast.success('Imágenes optimizadas', { id: 'img-opt-edit' });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'No se pudieron preparar las fotos.', { id: 'img-opt-edit', duration: 7000 });
+    } finally {
+      input.value = '';
       setSaving(false);
     }
   };
@@ -242,6 +198,7 @@ export default function EditarProductoPage() {
       let localesMut = [...imagenesLocales];
 
       if (nuevasImagenes.length > 0) {
+        await validarImagenesProducto(nuevasImagenes);
         const fd = new FormData();
         fd.append('nombre_producto', nombre);
         fd.append('producto_id', String(idProducto));
@@ -477,11 +434,24 @@ export default function EditarProductoPage() {
                 <div key={`new-${i}`} className="relative aspect-square">
                   <img src={url} className="w-full h-full object-cover rounded-2xl border-2 border-[#4a1d44]/20 opacity-60" alt="Nueva" />
                   <div className="absolute inset-0 flex items-center justify-center"><ImageIcon size={18} className="text-[#4a1d44]/40" /></div>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    aria-label="Quitar foto nueva"
+                    onClick={() => {
+                      URL.revokeObjectURL(url);
+                      setNuevasImagenes(prev => prev.filter((_, index) => index !== i));
+                      setPrevisualizaciones(prev => prev.filter((_, index) => index !== i));
+                    }}
+                    className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full p-1.5 shadow-lg"
+                  >
+                    <X size={12} strokeWidth={3} />
+                  </button>
                 </div>
               ))}
               <label className="border-2 border-dashed border-[#4a1d44]/10 rounded-2xl aspect-square flex flex-col items-center justify-center cursor-pointer hover:bg-gray-50 transition-colors">
                 <Plus size={24} className="opacity-20" />
-                <input type="file" multiple className="hidden" onChange={handleFileChange} />
+                <input type="file" multiple accept="image/*" disabled={saving} className="hidden" onChange={handleFileChange} />
               </label>
             </div>
           </div>

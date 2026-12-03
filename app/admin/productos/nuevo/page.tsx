@@ -7,6 +7,7 @@ import { Upload, Loader2, Tag, ArrowLeft, X, Palette, Hash, DollarSign, List, Ru
 import toast from 'react-hot-toast';
 import { uploadConReintento, limpiarImagenesProducto } from '@/app/lib/upload-with-retry';
 import type { ImagenLocal } from '@/app/lib/image-helper';
+import { prepararImagenesProducto, validarImagenesProducto } from '@/app/lib/product-image-client';
 import { slugify } from '@/app/lib/utils';
 import CrearCategoriaInline, { agregarCategoria } from '@/components/admin/CrearCategoriaInline';
 import { camposSoloCatalogo, SoloCatalogoSelector, useSoloCatalogoDisponible } from '@/components/admin/SoloCatalogo';
@@ -109,67 +110,22 @@ const handleTallaToggle = (id: string) => {
     }
   };
 
-  const compressImage = (file: File): Promise<File> => {
-    return new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.readAsDataURL(file);
-      reader.onerror = () => resolve(file); // Si falla, devolvemos el original para no trabar
-      reader.onload = (event) => {
-        const img = new Image();
-        img.onerror = () => resolve(file);
-        img.src = event.target?.result as string;
-        img.onload = () => {
-          const canvas = document.createElement('canvas');
-          let width = img.width;
-          let height = img.height;
-          const maxDim = 1200;
-
-          if (width > height && width > maxDim) {
-            height *= maxDim / width;
-            width = maxDim;
-          } else if (height > maxDim) {
-            width *= maxDim / height;
-            height = maxDim;
-          }
-
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          ctx?.drawImage(img, 0, 0, width, height);
-          
-          canvas.toBlob((blob) => {
-            if (blob) {
-              const compressedFile = new File([blob], file.name, {
-                type: 'image/jpeg',
-                lastModified: Date.now(),
-              });
-              resolve(compressedFile);
-            } else {
-              resolve(file);
-            }
-          }, 'image/jpeg', 0.8);
-        };
-      };
-    });
-  };
-
   const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    if (files.length > 0) {
-      setLoading(true); // Bloqueamos el botón de publicar mientras procesa
-      toast.loading('Optimizando imágenes una a una...', { id: 'img-opt' });
-      
-      const optimizedFiles: File[] = [];
-      for (const file of files) {
-        const optimized = await compressImage(file);
-        optimizedFiles.push(optimized);
-      }
-
+    const input = e.currentTarget;
+    const files = Array.from(input.files || []);
+    if (!files.length || loading) return;
+    setLoading(true);
+    toast.loading('Preparando fotos...', { id: 'img-opt' });
+    try {
+      const optimizedFiles = await prepararImagenesProducto(files, archivosImagenes);
       setArchivosImagenes(prev => [...prev, ...optimizedFiles]);
       const nuevasPrev = optimizedFiles.map(file => URL.createObjectURL(file));
       setPrevisualizaciones(prev => [...prev, ...nuevasPrev]);
-      
       toast.success('Imágenes listas', { id: 'img-opt' });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'No se pudieron preparar las fotos.', { id: 'img-opt', duration: 7000 });
+    } finally {
+      input.value = '';
       setLoading(false);
     }
   };
@@ -215,6 +171,8 @@ const handleTallaToggle = (id: string) => {
     let imagenesSubidas: ImagenLocal[] = [];
 
     try {
+      // Validar límites reales antes del INSERT: un problema de fotos no debe crear un borrador.
+      await validarImagenesProducto(archivosImagenes);
       const stockTotal = Object.values(stocksPorTalla).reduce((a, b) => Number(a) + Number(b || 0), 0);
 
       const { data: nuevoProducto, error: dbError } = await supabase
@@ -349,7 +307,7 @@ const handleTallaToggle = (id: string) => {
                 <label className="aspect-square rounded-2xl border-2 border-dashed border-[#4a1d44]/20 flex flex-col items-center justify-center cursor-pointer hover:bg-[#fdf8f6] transition-colors">
                   <Upload size={24} className="opacity-30" />
                   <span className="text-[12px] font-bold mt-2 uppercase">Añadir</span>
-                  <input type="file" multiple accept="image/*" onChange={handleImageChange} className="hidden" />
+                  <input type="file" multiple accept="image/*" disabled={loading} onChange={handleImageChange} className="hidden" />
                 </label>
               </div>
             </div>

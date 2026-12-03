@@ -68,6 +68,16 @@ No subas `.env` al repositorio; solo `.env_example` sirve como plantilla.
 
 Además de validar sesión y perfil admin, el servidor permite por defecto 8 fotos y
 20 MB de cuerpo multipart por petición, 5 MB por archivo y 40 megapíxeles por foto.
+Los formularios consultan esos límites y preparan las fotos antes de guardar el producto.
+El tamaño original se controla con `IMAGE_UPLOAD_MAX_ORIGINAL_MB` (100 MB por defecto)
+y los formularios reducen sus dimensiones y calidad;
+el original no se envía al servidor. El navegador debe poder leer el formato de la foto.
+Si el navegador no puede convertir una imagen, muestran el nombre y el motivo sin enviar
+el original silenciosamente. El límite individual puede ajustarse con
+`IMAGE_UPLOAD_MAX_FILE_MB` (por defecto 5); aumentar `IMAGE_UPLOAD_MAX_MB` solo cambia
+el total de la solicitud. El límite de Nginx también debe permitir el total elegido.
+La página consulta estos límites al servidor: una vez desplegado el código, cambiar
+el `.env` y reiniciar la aplicación actualiza los límites sin recompilar el navegador.
 Solo procesa el primer fotograma y convierte a WebP con un tiempo máximo por operación.
 Limita a 20 subidas y 120 operaciones por minuto por usuario, responde `429` con
 `Retry-After` al excederlos y admite una subida simultánea por proceso.

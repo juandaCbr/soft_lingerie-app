@@ -40,6 +40,9 @@ function harness(env, state) {
       },
     };
     const req = (id) => {
+      if (filename.endsWith('product-image-client.ts') && id === './upload-with-retry') {
+        return { fetchImagenesAdmin: async () => state.limitsResponse || Response.json({ success: true, limits: { files: 8, originalBytes: 100 * 1024 * 1024, fileBytes: 5 * 1024 * 1024, requestBytes: 20 * 1024 * 1024 } }) };
+      }
       if (id === 'crypto') return { randomBytes: (size) => state.forcedRandom || require('node:crypto').randomBytes(size) };
       if (id === '@supabase/supabase-js') return { createClient: () => client };
       if (id === 'next/server') return { NextResponse: { json: (data, opts = {}) => Response.json(data, opts) } };
@@ -57,7 +60,7 @@ function harness(env, state) {
       if (id.startsWith('.')) return load(path.relative(repo, path.resolve(path.dirname(filename), id + '.ts')));
       return require(id);
     };
-    vm.runInThisContext('(function(require,module,exports,process,globalThis){' + source + '\n})', { filename })(req, mod, mod.exports, { env }, sharedGlobal);
+    vm.runInThisContext('(function(require,module,exports,process,globalThis,document,Image,URL){' + source + '\n})', { filename })(req, mod, mod.exports, { env }, sharedGlobal, state.browser?.document, state.browser?.Image, state.browser?.URL || URL);
     cache.set(filename, mod.exports);
     return mod.exports;
   }
@@ -82,7 +85,7 @@ function submitHandler(file, scope) {
 }
 
 test('formularios: no publicar altas incompletas y conservar la selección al editar', async () => {
-  for (const mode of ['success', 'upload-error', 'db-error', 'edit-success', 'edit-db-error']) {
+  for (const mode of ['success', 'validation-error', 'upload-error', 'db-error', 'edit-success', 'edit-validation-error', 'edit-db-error']) {
     const calls = [];
     const old = { thumb: '/uploads/productos/antes-42/a-thumb.webp', detail: '/uploads/productos/antes-42/a-detail.webp' };
     const added = { thumb: '/uploads/productos/42/b-thumb.webp', detail: '/uploads/productos/42/b-detail.webp' };
@@ -110,6 +113,10 @@ test('formularios: no publicar altas incompletas y conservar la selección al ed
       setLoading: noOp, setSaving: noOp, resetFormulario: noOp,
       router: { push: (url) => calls.push(['redirect', url]), refresh: noOp },
       toast: { error: (message) => calls.push(['error', message]), success: noOp },
+      validarImagenesProducto: async () => {
+        calls.push(['validation']);
+        if (mode.includes('validation-error')) throw new Error('La foto supera el tamaño permitido');
+      },
       uploadConReintento: async () => {
         calls.push(['upload']);
         return mode === 'upload-error' ? { ok: false, json: { error: 'EACCES al escribir en UPLOAD_DIR' } } : { ok: true, json: { success: true, imagenes_locales: [added] } };
@@ -125,6 +132,11 @@ test('formularios: no publicar altas incompletas y conservar la selección al ed
     };
     const edit = mode.startsWith('edit-');
     await submitHandler(edit ? 'app/admin/productos/editar/[id]/page.tsx' : 'app/admin/productos/nuevo/page.tsx', scope)({ preventDefault: noOp });
+    if (mode.includes('validation-error')) {
+      assert(!calls.some(([table]) => ['productos', 'upload'].includes(table)));
+      assert(calls.some(([op, message]) => op === 'error' && message.includes('tamaño')));
+      continue;
+    }
     if (!edit) {
       const insert = calls.find(([table, op]) => table === 'productos' && op === 'insert');
       assert.equal(insert[2][0].activo, false);
@@ -150,6 +162,92 @@ test('formularios: no publicar altas incompletas y conservar la selección al ed
       assert(calls.some(([op, , images]) => op === 'cleanup' && images[0] === added));
     }
   }
+});
+
+test('preparación de fotos: compresión, límites reales y errores sin enviar originales', async (t) => {
+  const MB = 1024 * 1024;
+  const limits = { files: 8, originalBytes: 100 * MB, fileBytes: 5 * MB, requestBytes: 20 * MB };
+  function setup(options = {}) {
+    let revoked = 0;
+    let draws = 0;
+    let conversions = 0;
+    const canvas = { width: 0, height: 0,
+      getContext: () => options.noContext ? null : { fillRect() {}, drawImage() { draws++; } },
+      toBlob: (cb, type) => {
+        conversions++;
+        if (options.nullBlob) return cb(null);
+        cb(new Blob([Buffer.alloc(options.tooLarge || (options.adaptive && conversions === 1) ? 1024 : 128)], { type }));
+      },
+    };
+    const state = { browser: {
+      document: { createElement: () => canvas },
+      Image: class {
+        naturalWidth = 2400; naturalHeight = 1600;
+        set src(value) {
+          if (!value) return;
+          queueMicrotask(() => options.decodeFails ? this.onerror?.() : this.onload?.());
+        }
+      },
+      URL: { createObjectURL: () => 'blob:test', revokeObjectURL: () => { revoked++; } },
+    } };
+    const client = harness({}, state)('app/lib/product-image-client.ts');
+    return { client, state, canvas, counts: () => ({ revoked, draws, conversions }) };
+  }
+  await t.test('reduce un original pesado antes de validar el tamaño que se enviará', async () => {
+    const fixture = setup();
+    // El navegador está simulado: comprobar el tamaño de entrada sin reservar 76 MB de RAM.
+    const original = { name: 'foto.png', size: 76 * MB, type: 'image/png' };
+    const [prepared] = await fixture.client.prepararImagenesProducto([original], []);
+    assert.notEqual(prepared, original);
+    assert.equal(prepared.name, 'foto.jpg');
+    assert.equal(prepared.type, 'image/jpeg');
+    assert.equal(prepared.size, 128);
+    assert.equal(fixture.canvas.width, 1200);
+    assert.equal(fixture.canvas.height, 800);
+    assert.equal(fixture.counts().revoked, 1);
+  });
+  await t.test('rechaza originales de más de 100 MB antes de decodificarlos', async () => {
+    const fixture = setup();
+    await assert.rejects(fixture.client.optimizarImagenProducto({ name: 'gigante.jpg', size: 101 * MB }, limits.fileBytes, limits.originalBytes), /100.00 MB/);
+    assert.equal(fixture.counts().conversions, 0);
+  });
+  await t.test('el máximo original lo dicta la configuración recibida, sin un tope fijo en el navegador', async () => {
+    const small = setup();
+    small.state.limitsResponse = Response.json({ success: true, limits: { ...limits, originalBytes: 50 * MB } });
+    const original = { name: 'camara.png', size: 76 * MB, type: 'image/png' };
+    await assert.rejects(small.client.prepararImagenesProducto([original], []), /76.00 MB.*50.00 MB/);
+    assert.equal(small.counts().conversions, 0);
+    const larger = setup();
+    larger.state.limitsResponse = Response.json({ success: true, limits: { ...limits, originalBytes: 150 * MB } });
+    const [prepared] = await larger.client.prepararImagenesProducto([{ ...original, size: 120 * MB }], []);
+    assert.equal(prepared.size, 128);
+  });
+  await t.test('reduce calidad y dimensiones si el primer resultado sigue siendo grande', async () => {
+    const fixture = setup({ adaptive: true });
+    assert.equal((await fixture.client.optimizarImagenProducto(new File(['x'], 'foto.png'), 512, limits.originalBytes)).size, 128);
+    assert.equal(fixture.counts().conversions, 2);
+    const failure = setup({ tooLarge: true });
+    await assert.rejects(failure.client.optimizarImagenProducto(new File(['x'], 'foto.png'), 512), /foto.png.*límite/);
+    assert.equal(failure.counts().draws, 4);
+    assert.equal(failure.counts().revoked, 1);
+  });
+  await t.test('un error de lectura, canvas o blob rechaza la selección sin devolver el original', async () => {
+    for (const options of [{ decodeFails: true }, { noContext: true }, { nullBlob: true }]) {
+      const fixture = setup(options);
+      await assert.rejects(fixture.client.optimizarImagenProducto(new File(['x'], 'fallida.heic'), limits.fileBytes, limits.originalBytes), /fallida.heic/);
+      assert.equal(fixture.counts().revoked, 1);
+    }
+  });
+  await t.test('distingue cantidad, peso individual y total; consulta límites configurados', async () => {
+    const fixture = setup();
+    const file = new File([Buffer.alloc(2 * MB)], 'grande.jpg');
+    assert.throws(() => fixture.client.validarLoteImagenes([file], { ...limits, fileBytes: MB }), /grande.jpg.*2.00 MB.*1.00 MB/);
+    assert.throws(() => fixture.client.validarLoteImagenes([file, file], { ...limits, requestBytes: 3 * MB }), /suman.*4.00 MB/);
+    assert.throws(() => fixture.client.validarLoteImagenes(Array(9).fill(file), limits), /máximo 8/);
+    fixture.state.limitsResponse = Response.json({ success: true, limits: { ...limits, files: 1 } });
+    await assert.rejects(fixture.client.prepararImagenesProducto([file], [file]), /máximo 1/);
+    assert.equal(fixture.counts().conversions, 0);
+  });
 });
 
 test('imágenes locales: subida, edición, limpieza, lectura y PDF', async (t) => {
@@ -292,6 +390,20 @@ test('seguridad de imágenes: límites de abuso sin tocar fotos existentes', asy
   };
   const image = () => new File([bytes], 'foto.png', { type: 'image/png' });
   try {
+    await t.test('publica límites reales solo al admin y respeta el tamaño individual configurado', async () => {
+      const load = harness({ ...baseEnv, IMAGE_UPLOAD_MAX_FILE_MB: '1', IMAGE_UPLOAD_MAX_ORIGINAL_MB: '80' }, state());
+      const route = load('app/api/upload/route.ts');
+      assert.equal((await route.GET(new Request('http://localhost/api/upload'))).status, 401);
+      const limitsResponse = await route.GET(new Request('http://localhost/api/upload', { headers: { Authorization: 'Bearer test-token' } }));
+      assert.equal(limitsResponse.status, 200);
+      assert.equal(limitsResponse.headers.get('Cache-Control'), 'no-store');
+      const { limits } = await limitsResponse.json();
+      assert.equal(limits.fileBytes, 1024 * 1024);
+      assert.equal(limits.originalBytes, 80 * 1024 * 1024);
+      const res = await route.POST(request([new File([Buffer.alloc(2 * 1024 * 1024)], 'grande.png', { type: 'image/png' })]));
+      assert.equal(res.status, 400);
+      assert.match((await res.json()).errors[0].message, /grande.png.*2.00 MB.*1 MB/);
+    });
     await t.test('rechaza exceso de archivos, archivo de más de 5 MB y contenido falso', async () => {
       const load = harness({ ...baseEnv }, state());
       const route = load('app/api/upload/route.ts');

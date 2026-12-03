@@ -12,10 +12,23 @@ import { acquireImageUpload, imageErrorResponse, imageSecurityLimits, imageStora
 /** sharp requiere runtime Node (no Edge). */
 export const runtime = 'nodejs';
 
-const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif']);
 
 type FileError = { index: number; message: string };
+
+/** El formulario consulta los límites reales antes de preparar fotos o crear una fila. */
+export async function GET(request: Request) {
+  try {
+    const auth = await authorizeProductImages(request);
+    if (auth.response) return auth.response;
+    const { files, originalBytes, fileBytes, requestBytes } = imageSecurityLimits();
+    return NextResponse.json({ success: true, limits: { files, originalBytes, fileBytes, requestBytes } }, {
+      headers: { 'Cache-Control': 'no-store' },
+    });
+  } catch (error) {
+    return imageErrorResponse(error);
+  }
+}
 
 /**
  * POST multipart → guarda en UPLOAD_DIR/productos/{producto_id}/ (nunca en Supabase Storage).
@@ -128,10 +141,10 @@ export async function POST(request: NextRequest) {
         continue;
       }
 
-      if (file.size > MAX_FILE_BYTES) {
+      if (file.size > limits.fileBytes) {
         fileErrors.push({
           index,
-          message: `El archivo supera el límite de ${MAX_FILE_BYTES / (1024 * 1024)}MB`,
+          message: `"${file.name}" pesa ${(file.size / (1024 * 1024)).toFixed(2)} MB y supera el límite de ${limits.fileBytes / (1024 * 1024)} MB por imagen`,
         });
         continue;
       }

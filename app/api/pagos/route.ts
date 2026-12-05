@@ -2,6 +2,9 @@ import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { getSiteUrl } from '@/app/lib/site-url';
+import { allowPaymentRequest, hasCheckoutProof, paymentClientIp, validPaymentOrigin, validPaymentReference } from '@/app/lib/payment-security';
+import { normalizarDetalleCompra } from '@/app/lib/ventas-detalle-stock';
+import { getCostoEnvioCheckout } from '@/app/lib/checkout-config';
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -9,9 +12,54 @@ const supabaseAdmin = createClient(
 );
 
 export async function POST(req: Request) {
+  if (!validPaymentOrigin(req)) return NextResponse.json({ error: 'Origen no permitido' }, { status: 403 });
+  const clientIp = paymentClientIp(req);
+  if (!allowPaymentRequest(`pay:${clientIp || 'unknown'}`, 10)) {
+    return NextResponse.json({ error: 'Demasiados intentos. Espera un minuto antes de volver a pagar.' }, { status: 429 });
+  }
   try {
     const body = await req.json();
-    const { metodo, paymentData, referencia, monto, email, nombre, telefono, ciudad } = body;
+    const { metodo, paymentData, referencia, sessionId, deviceId } = body;
+    if (!validPaymentReference(referencia) || !['NEQUI', 'CARD', 'CREDIT_CARD', 'DEBIT_CARD', 'PSE', 'BANCOLOMBIA'].includes(metodo)) {
+      return NextResponse.json({ error: 'Solicitud de pago inválida' }, { status: 400 });
+    }
+    if (!hasCheckoutProof(req, referencia)) {
+      return NextResponse.json({ error: 'Tu sesión de compra venció. Vuelve a confirmar los datos de envío.' }, { status: 403 });
+    }
+    if (!['PSE', 'BANCOLOMBIA'].includes(metodo) && (typeof sessionId !== 'string' || !sessionId.trim() || sessionId.length > 512)) {
+      return NextResponse.json({ error: 'No se pudo validar la sesión segura de Wompi. Recarga la página.' }, { status: 400 });
+    }
+    if (!allowPaymentRequest(`order:${referencia}`, 5, 15 * 60_000)) {
+      return NextResponse.json({ error: 'Demasiados intentos para este pedido. Intenta más tarde.' }, { status: 429 });
+    }
+    const { data: pedido, error: pedidoError } = await supabaseAdmin.from('ventas_realizadas')
+      .select('estado_pago,monto_total,email_cliente,nombre_cliente,telefono_cliente,ciudad,detalle_compra')
+      .eq('referencia_wompi', referencia).maybeSingle();
+    if (pedidoError) throw new Error('No se pudo validar el pedido');
+    if (!pedido || String(pedido.estado_pago).toUpperCase() !== 'PENDIENTE') {
+      return NextResponse.json({ error: 'El pedido no existe o ya fue pagado.' }, { status: 409 });
+    }
+    // El cliente no decide el monto ni los datos del comprador que firmamos.
+    const { monto_total: monto, email_cliente: email, nombre_cliente: nombre, telefono_cliente: telefono, ciudad } = pedido;
+    const detalle = normalizarDetalleCompra(pedido.detalle_compra).filter(line => !line.es_envio);
+    if (!detalle.length || !ciudad || !email || !nombre || !telefono) {
+      return NextResponse.json({ error: 'El pedido está incompleto. Revisa los datos de envío.' }, { status: 400 });
+    }
+    const { data: productos, error: productosError } = await supabaseAdmin.from('productos')
+      .select('*').in('id', detalle.map(line => line.id));
+    if (productosError) throw new Error('No se pudieron validar los precios');
+    let total = getCostoEnvioCheckout(ciudad);
+    for (const line of detalle) {
+      const producto = productos?.find(p => String(p.id) === String(line.id));
+      const quantity = Number(line.quantity);
+      if (!producto || !producto.activo || producto.solo_catalogo || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 100 || Number(line.precio) !== Number(producto.precio)) {
+        return NextResponse.json({ error: 'El catálogo cambió o el pedido no es válido. Actualiza tu carrito.' }, { status: 409 });
+      }
+      total += Number(producto.precio) * quantity;
+    }
+    if (!Number.isFinite(total) || total <= 0 || Math.round(total * 100) !== Math.round(Number(monto) * 100)) {
+      return NextResponse.json({ error: 'El total del pedido no coincide con el catálogo y el envío.' }, { status: 409 });
+    }
 
     const amountInCents = Math.round(monto * 100);
 
@@ -25,16 +73,16 @@ export async function POST(req: Request) {
     const personal_data_auth_token = merchantData.data.presigned_personal_data_auth?.acceptance_token;
 
     // 2. Firma de integridad
-    const integritySecret = process.env.NEXT_PUBLIC_WOMPI_INTEGRITY_SECRET || process.env.WOMPI_INTEGRITY_SECRET;
+    const integritySecret = process.env.WOMPI_INTEGRITY_SECRET;
     if (!integritySecret) {
-      console.warn("ADVERTENCIA: WOMPI_INTEGRITY_SECRET no esta configurado.");
+      console.error('WOMPI_INTEGRITY_SECRET no está configurado en el servidor.');
+      return NextResponse.json({ error: 'El pago no está disponible temporalmente.' }, { status: 503 });
     }
     const chainToHash = `${referencia}${amountInCents}COP${integritySecret}`;
     const integrity_signature = crypto.createHash('sha256').update(chainToHash).digest('hex');
 
     // 3. Determinar URL de redireccion dinamicamente
-    const origin = req.headers.get('origin') || getSiteUrl();
-    const redirectUrlValid = `${origin}/gracias?ref=${referencia}${ciudad ? '&city=' + encodeURIComponent(ciudad) : ''}`;
+    const redirectUrlValid = `${getSiteUrl()}/gracias?ref=${encodeURIComponent(referencia)}${ciudad ? '&city=' + encodeURIComponent(ciudad) : ''}`;
 
     // Limpieza de telefono para Colombia (10 digitos empezando por 3)
     let rawPhone = (telefono || "3000000000").replace(/\D/g, '');
@@ -43,23 +91,19 @@ export async function POST(req: Request) {
     }
     const cleanPhone = rawPhone.substring(0, 10);
 
-    const forwardedFor = req.headers.get("x-forwarded-for");
-    const clientIp =
-      forwardedFor?.split(",")[0]?.trim() ||
-      req.headers.get("x-real-ip")?.trim() ||
-      undefined;
-
-    let transactionPayload: any = {
+    const transactionPayload: Record<string, unknown> & { payment_method?: { type: string; phone_number?: string; installments?: number; token?: string; financial_institution_code?: string } } = {
       amount_in_cents: amountInCents,
       currency: "COP",
       customer_email: email?.trim().toLowerCase() || "cliente@softlingerie.com",
       reference: referencia,
+      ...(typeof sessionId === 'string' && sessionId.length <= 512 && { session_id: sessionId }),
       signature: integrity_signature,
       acceptance_token: acceptance_token,
       // Se recomienda incluir personal_data_auth_token si el merchant lo tiene habilitado
       ...(personal_data_auth_token && { personal_data_auth_token }),
       redirect_url: redirectUrlValid,
       customer_data: {
+        ...(typeof deviceId === 'string' && deviceId.length <= 512 && { device_id: deviceId }),
         phone_number: cleanPhone,
         full_name: (nombre || "Cliente Soft").trim().substring(0, 50)
       },
@@ -114,8 +158,6 @@ export async function POST(req: Request) {
       // IMPORTANTE: El parámetro se debe llamar 'signature:integrity'
       const hostedUrl = `https://checkout.wompi.co/p/?public-key=${publicKey}&currency=COP&amount-in-cents=${amountInCents}&reference=${referencia}&signature:integrity=${integrity_signature}&redirect-url=${encodeURIComponent(redirectUrlValid)}`;
       
-      console.log("Generando URL Hosted:", hostedUrl);
-
       return NextResponse.json({ 
           url: hostedUrl 
       });
@@ -140,13 +182,13 @@ export async function POST(req: Request) {
     });
 
     const wompiData = await wompiRes.json();
-    console.log("RESPUESTA WOMPI:", JSON.stringify(wompiData, null, 2));
+    console.info('Resultado de creación Wompi', { reference: referencia, id: wompiData.data?.id, status: wompiData.data?.status, httpStatus: wompiRes.status });
 
     if (!wompiRes.ok) {
       let errorMessage = "Error en la pasarela";
       if (wompiData.error && wompiData.error.messages) {
         const detailedMessages = Object.entries(wompiData.error.messages)
-          .map(([field, msgs]: [string, any]) => {
+          .map(([field, msgs]: [string, unknown]) => {
             const msgStr = Array.isArray(msgs) ? msgs.join(', ') : String(msgs);
             return `${field}: ${msgStr}`;
           })
@@ -155,14 +197,13 @@ export async function POST(req: Request) {
       } else {
         errorMessage = wompiData.error?.reason || wompiData.error?.type || errorMessage;
       }
-      return NextResponse.json({ error: errorMessage, debug: wompiData }, { status: 400 });
+      return NextResponse.json({ error: errorMessage }, { status: 400 });
     }
 
     // Evaluacion de estados silenciosos de rechazo
     if (wompiData.data && (wompiData.data.status === 'ERROR' || wompiData.data.status === 'DECLINED')) {
        return NextResponse.json({ 
            error: `Wompi declino la transaccion. Motivo: ${wompiData.data.status_message || 'Rechazo del banco'}`, 
-           debug: wompiData 
        }, { status: 400 });
     }
 
@@ -181,7 +222,6 @@ export async function POST(req: Request) {
         const bankCode = transactionPayload.payment_method?.financial_institution_code || `Directo (${metodo})`;
         return NextResponse.json({ 
             error: `El banco no generó el enlace. Motivo: ${motivoExtra}. (Metodo: ${bankCode}). Verifica que el método esté ACTIVO en tu Dashboard de Wompi.`, 
-            debug: wompiData 
         }, { status: 400 });
     }
 
@@ -190,7 +230,7 @@ export async function POST(req: Request) {
         url: urlFinal 
     });
 
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'No se pudo procesar el pago' }, { status: 500 });
   }
 }

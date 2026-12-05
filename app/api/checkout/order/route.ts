@@ -1,0 +1,77 @@
+import { randomUUID } from 'node:crypto';
+import { createClient } from '@supabase/supabase-js';
+import { NextResponse } from 'next/server';
+import { allowPaymentRequest, checkoutProof, hasCheckoutProof, paymentClientIp, validPaymentOrigin, validPaymentReference } from '@/app/lib/payment-security';
+import { COLOMBIA_COMPLETA } from '@/app/lib/colombia';
+import { getCostoEnvioCheckout } from '@/app/lib/checkout-config';
+import { normalizeNombreCliente, validarNombreCompleto } from '@/app/lib/utils';
+
+export async function POST(req: Request) {
+  if (!validPaymentOrigin(req)) return NextResponse.json({ error: 'Origen no permitido' }, { status: 403 });
+  if (!allowPaymentRequest(`checkout:${paymentClientIp(req) || 'unknown'}`, 8, 15 * 60_000)) {
+    return NextResponse.json({ error: 'Has creado varios pedidos. Espera unos minutos antes de continuar.' }, { status: 429 });
+  }
+  try {
+    const { formData: form, lines, reference } = await req.json();
+    if (!form || !Array.isArray(lines) || !lines.length || lines.length > 50 ||
+        Object.values(form).some(v => typeof v !== 'string' || v.length > 300) ||
+        typeof form.nombre !== 'string' || validarNombreCompleto(form.nombre) ||
+        typeof form.email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim()) ||
+        typeof form.telefono !== 'string' || !/^(?:57)?3\d{9}$/.test(form.telefono.replace(/\D/g, '')) ||
+        typeof form.documento_cliente !== 'string' || !/^\d{6,15}$/.test(form.documento_cliente) ||
+        typeof form.direccion !== 'string' || !form.direccion.trim() ||
+        typeof form.barrio !== 'string' || !form.barrio.trim() ||
+        !COLOMBIA_COMPLETA[form.departamento]?.includes(form.ciudad)) {
+      return NextResponse.json({ error: 'Revisa los datos de envío y los productos del carrito.' }, { status: 400 });
+    }
+    if (reference && (!validPaymentReference(reference) || !hasCheckoutProof(req, reference))) {
+      return NextResponse.json({ error: 'No se pudo validar la sesión del pedido. Recarga el checkout.' }, { status: 403 });
+    }
+    const ref = reference || `SOFT-${Date.now()}-${randomUUID()}`;
+    const proof = checkoutProof(ref); // Validar configuración antes de escribir.
+    const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+    const { data: productos, error } = await db.from('productos').select('*,producto_tallas(talla_id,stock_talla,tallas(id,nombre)),producto_colores(colores(nombre))')
+      .in('id', lines.map(line => line?.id));
+    if (error) throw error;
+    const seen = new Set<string>();
+    const detalle: Record<string, unknown>[] = [];
+    let total = getCostoEnvioCheckout(form.ciudad);
+    for (const line of lines) {
+      const p = productos?.find(p => String(p.id) === String(line?.id));
+      const qty = Number(line?.quantity);
+      const tallaId = line?.talla_id;
+      const talla = p?.producto_tallas?.find((t: { talla_id: unknown }) => String(t.talla_id) === String(tallaId));
+      const tieneTallas = Boolean(p?.producto_tallas?.length);
+      const stock = tieneTallas ? Number(talla?.stock_talla) : Number(p?.stock);
+      const variant = `${p?.id}:${tallaId}`;
+      if (!p || !p.activo || p.solo_catalogo || !Number.isFinite(Number(p.precio)) || Number(p.precio) <= 0 ||
+          !Number.isSafeInteger(qty) || qty < 1 || qty > 100 || seen.has(variant) ||
+          (tieneTallas ? !talla : tallaId != null) || !Number.isFinite(stock) || stock < qty || Number(line.precio) !== Number(p.precio)) {
+        return NextResponse.json({ error: 'Un producto cambió de precio o no tiene stock suficiente. Actualiza el carrito.' }, { status: 409 });
+      }
+      seen.add(variant);
+      total += Number(p.precio) * qty;
+      detalle.push({ id: p.id, nombre: p.nombre, precio: Number(p.precio), quantity: qty,
+        talla_id: tallaId ?? null, talla: talla?.tallas ?? null, color: p.producto_colores?.[0]?.colores ?? null,
+        imagenes_locales: p.imagenes_locales, es_envio: false });
+    }
+    detalle.push({ nombre: 'ENVIO (INCLUIDO)', precio: getCostoEnvioCheckout(form.ciudad), quantity: 1, es_envio: true, metodo: 'INCLUIDO' });
+    const pedido = {
+      nombre_cliente: normalizeNombreCliente(form.nombre), email_cliente: form.email.trim().toLowerCase(),
+      telefono_cliente: form.telefono, documento_cliente: form.documento_cliente,
+      direccion_envio: `${form.direccion}, Barrio: ${form.barrio}${form.apartamento ? ', Apto: ' + form.apartamento : ''} (${form.departamento})`,
+      ciudad: form.ciudad, monto_total: total, estado_pago: 'PENDIENTE', referencia_wompi: ref, detalle_compra: detalle,
+    };
+    const query = reference
+      ? db.from('ventas_realizadas').update(pedido).eq('referencia_wompi', reference).eq('estado_pago', 'PENDIENTE')
+      : db.from('ventas_realizadas').insert(pedido);
+    const { data, error: saveError } = await query.select('id').single();
+    if (saveError || !data) throw saveError || new Error('Pedido no disponible');
+    const response = NextResponse.json({ id: data.id, reference: ref, total });
+    response.cookies.set(`soft_checkout_${ref}`, proof, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: 3600, path: '/api' });
+    return response;
+  } catch (error) {
+    console.error('No se pudo preparar el pedido', error instanceof Error ? error.message : 'Error de base de datos');
+    return NextResponse.json({ error: 'No se pudo preparar el pedido. Intenta de nuevo.' }, { status: 500 });
+  }
+}

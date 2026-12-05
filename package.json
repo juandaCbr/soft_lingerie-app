@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test:images": "node --test scripts/product-images.test.cjs",
+    "test:payments": "node --test scripts/payment-flow.test.cjs",
     "migrate:images": "tsx utils/migrate-images.ts"
   },
   "dependencies": {

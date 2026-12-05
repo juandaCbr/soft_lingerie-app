@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { aplicarDescuentoStockDesdeDetalle } from "@/app/lib/ventas-detalle-stock";
+import { aplicarDescuentoStockVenta } from "@/app/lib/ventas-detalle-stock";
 
 export const runtime = "nodejs";
 
@@ -124,23 +124,8 @@ export async function POST(request: Request) {
   // --- Descuento de stock (idempotente vía flag stock_descontado) ---
   if (!venta.stock_descontado) {
     try {
-      const { todoOk } = await aplicarDescuentoStockDesdeDetalle(admin, venta.detalle_compra);
-
-      const { error: flagErr } = await admin
-        .from("ventas_realizadas")
-        .update({ stock_descontado: true })
-        .eq("id", ventaId)
-        .eq("stock_descontado", false);
-
-      if (flagErr) {
-        console.error("venta-marcar-pagada flag:", flagErr);
-        return NextResponse.json(
-          { error: "Pedido marcado pagado pero la flag de stock no se actualizó; reintente para completar." },
-          { status: 500 },
-        );
-      }
-
-      return NextResponse.json({ ok: true, stockParcial: !todoOk ? true : undefined });
+      await aplicarDescuentoStockVenta(admin, ventaId);
+      return NextResponse.json({ ok: true });
     } catch (e) {
       console.error("venta-marcar-pagada stock:", e);
       return NextResponse.json(

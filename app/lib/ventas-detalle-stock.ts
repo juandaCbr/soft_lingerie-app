@@ -21,24 +21,30 @@ export type ResultadoDescuento = {
   exito: boolean;
 };
 
+/** Bloquea la venta y confirma descuento + flag dentro de una sola transacción. */
+export async function aplicarDescuentoStockVenta(supabaseAdmin: SupabaseClient, ventaId: string): Promise<void> {
+  const { error } = await supabaseAdmin.rpc('descontar_stock_venta', { p_venta_id: String(ventaId) });
+  if (error) throw new Error(`RPC descontar_stock_venta: ${error.message}`);
+}
+
 /**
  * Descuenta el stock de las líneas de un pedido (no líneas de envío).
  *
  * REGLA DE NEGOCIO: el stock SOLO se descuenta al pasar una venta a APROBADO.
  * No se devuelve stock al eliminar pedidos (pendientes o entregados).
  *
- * IMPLEMENTACIÓN: invoca el RPC `descontar_stock_pedido(JSONB)` de Postgres, que
- * descuenta atómicamente validando `stock >= qty` en cada UPDATE. Eso garantiza:
- *  - Atomicidad por línea (no hay lost-update entre ventas concurrentes).
- *  - No permite sobreventa: si `stock < qty`, la línea queda `exito:false`.
+ * IMPLEMENTACIÓN: invoca el RPC histórico `descontar_stock_pedido(JSONB)`.
+ * Su `exito` refleja solo el UPDATE del stock general; no comprueba si el UPDATE
+ * de talla afectó filas. No debe usarse directamente para confirmar una venta.
  *
  * Para líneas sin `talla_id`, descuenta solo `productos.stock`.
  * Para líneas con `talla_id`: descuenta `productos.stock` y `producto_tallas.stock_talla`
  * (si la fila de talla existe; si el admin la eliminó, solo descuenta el agregado).
  *
- * Idempotencia a nivel venta: el caller debe marcar `ventas_realizadas.stock_descontado=true`
- * tras un descuento completo exitoso, y solo扣 sar este descuento cuando esa flag sea `false`.
- * Reintentos seguros: el RPC con `stock >= qty` no duplica descuentos ya aplicados.
+ * Este helper de bajo nivel NO garantiza idempotencia entre intentos de una venta.
+ * Los flujos de pago deben usar aplicarDescuentoStockVenta: el RPC envolvente
+ * serializa por venta, valida ambos stocks bajo bloqueo y confirma descuento +
+ * flag dentro de la misma transacción.
  */
 export async function aplicarDescuentoStockDesdeDetalle(
   supabaseAdmin: SupabaseClient,

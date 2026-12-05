@@ -200,7 +200,7 @@ soft_lingerie-app/
 
 ```
 NEXT_PUBLIC_WOMPI_PUBLIC_KEY
-NEXT_PUBLIC_WOMPI_INTEGRITY_SECRET
+WOMPI_INTEGRITY_SECRET             # Solo servidor
 NEXT_PUBLIC_WOMPI_API_URL          # https://api.wompi.co/v1
 WOMPI_PRIVATE_KEY                  # Solo servidor
 WOMPI_EVENTS_SECRET                # Validación webhook
@@ -230,8 +230,8 @@ El widget `https://checkout.wompi.co/widget.js` se carga en `app/layout.tsx` (`b
 **Procesamiento central:** `app/lib/procesar-pedido-wompi-aprobado.ts`
 
 - Marca `estado_pago: APROBADO` (solo si estaba `PENDIENTE`)
-- Descuenta stock vía RPC Postgres `descontar_stock_pedido` (atómico, valida `stock >= qty`)
-- Marca flag `ventas_realizadas.stock_descontado = true` tras descuento exitoso
+- Descuenta stock con `aplicarDescuentoStockVenta` → RPC `descontar_stock_venta`, que bloquea la venta y llama al RPC existente `descontar_stock_pedido`.
+- Descuento completo y flag `ventas_realizadas.stock_descontado = true` se confirman en la misma transacción; si falla una línea se revierte todo el descuento.
 - Notifica admin (ntfy / Pushover)
 - Idempotente: si la flag ya era `true` no se descuenta de nuevo; si quedó `false` (crash) un reintento completa el descuento sin duplicar
 
@@ -255,7 +255,8 @@ El widget `https://checkout.wompi.co/widget.js` se carga en `app/layout.tsx` (`b
 - Dirección, barrio, apartamento.
 - **Envío:** el costo siempre se cobra online (se suma al total a pagar por Wompi). Ya no existe la modalidad contraentrega.
 - **Costos de envío:** definidos en `app/lib/checkout-config.ts` (`CHECKOUT_ENVIO`: ciudad local Valledupar $6.000 COP; resto $19.900 COP). Cálculo con `getCostoEnvioCheckout(ciudad)`; envío local con `esCiudadEnvioLocal(ciudad)`.
-- Al enviar: inserta/actualiza fila en `ventas_realizadas` con `estado_pago: PENDIENTE` y `referencia_wompi` única (`SOFT-{timestamp}-{random}`).
+- Al enviar: `/api/checkout/order` valida datos, precios y stock en servidor; inserta/actualiza el pedido PENDIENTE y entrega una cookie HttpOnly firmada para autorizar `/api/pagos`. El navegador no escribe pedidos directamente.
+- Aplicar `scripts/sql/2026-12-04-stock-venta-atomico.sql` antes de desplegar este flujo y `2026-12-04-checkout-server-only.sql` después para cerrar escrituras directas con RLS. Configurar límites/IP confiable del proxy con `scripts/nginx-payment-api.conf.example`.
 
 ### Paso 2 — Pago (`CheckoutPaymentStep` + `BotonWompi`)
 
@@ -280,6 +281,8 @@ Guardado como JSON en `ventas_realizadas.detalle_compra`: líneas de producto (i
 | Ruta                                  | Método | Propósito                                                     |
 | ------------------------------------- | ------ | ------------------------------------------------------------- |
 | `/api/pagos`                          | POST   | Crear transacción Wompi (tarjeta, Nequi, URL hosted PSE).     |
+| `/api/checkout/order`                 | POST   | Preparar pedido validado en servidor y sesión de compra. |
+| `/api/wompi/status`                   | POST   | Consultar estado con llave privada, sin exponer datos personales. |
 | `/api/wompi/webhook`                  | POST   | Webhook de eventos Wompi.                                     |
 | `/api/wompi/confirm`                  | POST   | Confirmación manual/fallback de pago aprobado.                |
 | `/api/upload`                         | POST   | Subida de imágenes de producto (sharp → thumb + detail WebP). |
@@ -347,7 +350,7 @@ Ver `.env_example` completo. Mínimas para desarrollo:
 2. **Supabase en servidor:** usar service role solo en Route Handlers o RSC; nunca exponer `SUPABASE_SERVICE_ROLE_KEY` al cliente.
 3. **Admin:** toda ruta bajo `/admin` asume auth + `es_admin`; APIs admin validan sesión y perfil.
 4. **Pagos:** cambios en checkout/Wompi deben mantener idempotencia en `procesarPedidoWompiAprobado`.
-5. **Stock:** descontar solo vía RPC `descontar_stock_pedido` (envuelto en `aplicarDescuentoStockDesdeDetalle`); nunca duplicar la lógica de descuento. Eliminar pedidos nunca repone stock. Editar tallas en admin usa upsert diff + `recalcular_stock_producto`, nunca DELETE+INSERT masivo ni `productos.stock` escrito desde el form.
+5. **Stock:** descontar con `aplicarDescuentoStockVenta` → `descontar_stock_venta`, que bloquea el pedido, invoca el RPC existente `descontar_stock_pedido` y marca la flag dentro de la misma transacción; nunca duplicar la lógica de descuento. Eliminar pedidos nunca repone stock. Editar tallas en admin usa upsert diff + `recalcular_stock_producto`, nunca DELETE+INSERT masivo ni `productos.stock` escrito desde el form.
 6. **Imágenes:** nuevas subidas deben seguir el pipeline sharp existente y actualizar `imagenes_locales`. En producción `UPLOAD_DIR` es absoluto y externo; usar `path.resolve` y preservar `turbopackIgnore` junto con las validaciones de ruta existentes.
 7. **ISR:** home y catálogo usan `revalidate = 60`; tras cambios admin usar `/api/admin/revalidate-display`.
 8. **Idioma:** UI y mensajes al usuario en español colombiano.

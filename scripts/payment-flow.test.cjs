@@ -1,0 +1,213 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const crypto = require('node:crypto');
+const ts = require('typescript');
+
+function harness(options = {}) {
+  const state = { calls: [], writes: [], rpcs: [], filters: [], ...options };
+  const env = { NEXT_PUBLIC_SITE_URL: 'https://tienda.example', WOMPI_INTEGRITY_SECRET: 'prod_integrity_secret',
+    WOMPI_PRIVATE_KEY: 'prv_prod_test', NEXT_PUBLIC_WOMPI_PUBLIC_KEY: 'pub_prod_test',
+    NEXT_PUBLIC_WOMPI_API_URL: 'https://production.wompi.co/v1', WOMPI_EVENTS_SECRET: 'event_secret', ...options.env };
+  const cache = new Map();
+  const db = { rpc: async (name, args) => { state.rpcs.push({ name, args }); return { data: {}, error: state.rpcError || null }; }, from(table) {
+    let write;
+    let single = false;
+    const query = new Proxy({}, { get(_, method) {
+      if (method === 'then') return (resolve) => resolve({ data: write ? single ? { id: 'order-id' } : [{ id: 'order-id' }] : state[table] ?? null, error: null });
+      return (...args) => {
+        if (method === 'single') single = true;
+        if (method === 'eq') state.filters.push(args);
+        if (['insert', 'update'].includes(method)) { write = args[0]; state.writes.push({ table, value: write }); }
+        return query;
+      };
+    } });
+    return query;
+  } };
+  const fetch = async (url, opts = {}) => {
+    state.calls.push({ url, opts });
+    if (String(url).includes('/merchants/')) return Response.json({ data: { presigned_acceptance: { acceptance_token: 'accept' } } });
+    return Response.json(state.wompi || { data: { id: 'tx-1', status: 'PENDING', reference: ref } });
+  };
+  function load(relative) {
+    const filename = path.resolve(__dirname, '..', relative);
+    if (cache.has(filename)) return cache.get(filename);
+    const mod = { exports: {} };
+    cache.set(filename, mod.exports);
+    const requireModule = id => {
+      if (id === '@supabase/supabase-js') return { createClient: () => db };
+      if (id === 'next/server') return { NextResponse: { json(data, init) {
+        const res = Response.json(data, init);
+        res.cookies = { set(name, value) { res.headers.append('set-cookie', `${name}=${value}; HttpOnly`); } };
+        return res;
+      } } };
+      if (id.startsWith('@/')) return load(`${id.slice(2)}.ts`);
+      if (id.startsWith('.')) return load(path.relative(path.resolve(__dirname, '..'), path.resolve(path.dirname(filename), id + '.ts')));
+      return require(id);
+    };
+    const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true } }).outputText;
+    vm.runInThisContext('(function(require,module,exports,process,fetch){' + source + '\n})', { filename })(requireModule, mod, mod.exports, { env }, fetch);
+    return mod.exports;
+  }
+  return { load, state };
+}
+const ref = 'SOFT-1796396400000-abc';
+const form = { nombre: 'MARIA PEREZ', email: 'maria@example.test', telefono: '3001234567', documento_cliente: '12345678', ciudad: 'Valledupar', departamento: 'Cesar', direccion: 'Calle 1', barrio: 'Centro', apartamento: '' };
+const product = { id: 1, nombre: 'Producto', precio: 35000, activo: true, producto_tallas: [{ talla_id: 2, stock_talla: 3, tallas: { id: 2, nombre: 'M' } }] };
+const line = { id: 1, quantity: 1, talla_id: 2, precio: 35000 };
+const order = { estado_pago: 'PENDIENTE', monto_total: 41000, email_cliente: form.email, nombre_cliente: form.nombre, telefono_cliente: form.telefono, ciudad: form.ciudad, detalle_compra: [line] };
+function request(body, { origin = 'https://tienda.example', cookie = '' } = {}) {
+  return new Request('https://tienda.example/api/pagos', { method: 'POST', headers: { 'content-type': 'application/json', origin, cookie, 'x-real-ip': '203.0.113.8' }, body: JSON.stringify(body) });
+}
+const proof = () => `soft_checkout_${ref}=` + crypto.createHmac('sha256', 'prod_integrity_secret').update(`checkout:${ref}`).digest('hex');
+const payment = { metodo: 'NEQUI', paymentData: { phoneNequi: '3001234567' }, referencia: ref, sessionId: 'session-1', monto: 1, email: 'attacker@example.test' };
+
+test('checkout calcula precios y envío desde el servidor y crea cookie HttpOnly', async () => {
+  const h = harness({ productos: [product] });
+  const res = await h.load('app/api/checkout/order/route.ts').POST(request({ formData: form, lines: [line] }));
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).total, 41000);
+  assert.match(res.headers.get('set-cookie'), /HttpOnly/);
+  assert.equal(h.state.writes[0].value.estado_pago, 'PENDIENTE');
+  assert.equal(h.state.calls.length, 0);
+});
+test('checkout rechaza cantidad negativa, precio manipulado, stock insuficiente y carrito vacío', async () => {
+  for (const lines of [[{ ...line, quantity: -1 }], [{ ...line, precio: 1 }], [{ ...line, quantity: 4 }], [], [line, line]]) {
+    const h = harness({ productos: [product] });
+    const res = await h.load('app/api/checkout/order/route.ts').POST(request({ formData: form, lines }));
+    assert.ok([400, 409].includes(res.status));
+    assert.equal(h.state.writes.length, 0);
+  }
+});
+test('checkout impide editar un pedido sin su cookie firmada', async () => {
+  const h = harness();
+  const res = await h.load('app/api/checkout/order/route.ts').POST(request({ formData: form, lines: [line], reference: ref }));
+  assert.equal(res.status, 403);
+  assert.equal(h.state.writes.length, 0);
+});
+test('checkout conserva soporte para productos históricos sin tallas', async () => {
+  const h = harness({ productos: [{ ...product, producto_tallas: [], stock: 2 }] });
+  const res = await h.load('app/api/checkout/order/route.ts').POST(request({ formData: form, lines: [{ ...line, talla_id: null }] }));
+  assert.equal(res.status, 200);
+});
+test('checkout limita creaciones masivas', async () => {
+  const h = harness({ productos: [product] });
+  const { POST } = h.load('app/api/checkout/order/route.ts');
+  for (let i = 0; i < 8; i++) assert.equal((await POST(request({ formData: form, lines: [line] }))).status, 200);
+  assert.equal((await POST(request({ formData: form, lines: [line] }))).status, 429);
+});
+test('pago ignora monto/email del navegador y envía sesión antifraude', async () => {
+  const h = harness({ ventas_realizadas: order, productos: [product] });
+  const res = await h.load('app/api/pagos/route.ts').POST(request(payment, { cookie: proof() }));
+  assert.equal(res.status, 200);
+  const payload = JSON.parse(h.state.calls.find(c => c.opts.method === 'POST').opts.body);
+  assert.equal(payload.amount_in_cents, 4100000);
+  assert.equal(payload.customer_email, form.email);
+  assert.equal(payload.session_id, 'session-1');
+  assert.equal(payload.ip, '203.0.113.8');
+});
+test('pago rechaza pedidos inexistentes, pagados y totales adulterados antes de llamar Wompi', async () => {
+  for (const venta of [null, { ...order, estado_pago: 'APROBADO' }, { ...order, monto_total: 1 }]) {
+    const h = harness({ ventas_realizadas: venta, productos: [product] });
+    const res = await h.load('app/api/pagos/route.ts').POST(request(payment, { cookie: proof() }));
+    assert.equal(res.status, 409);
+    assert.equal(h.state.calls.length, 0);
+  }
+});
+test('pago exige cookie, origen válido y sesión Wompi para métodos nativos', async () => {
+  for (const [body, opts] of [[payment, {}], [payment, { cookie: proof(), origin: 'https://evil.test' }], [{ ...payment, sessionId: undefined }, { cookie: proof() }]]) {
+    const h = harness();
+    const res = await h.load('app/api/pagos/route.ts').POST(request(body, opts));
+    assert.ok([400, 403].includes(res.status));
+    assert.equal(h.state.calls.length, 0);
+  }
+});
+test('PSE conserva hosted y usa monto y redirect propios de la tienda', async () => {
+  const h = harness({ ventas_realizadas: order, productos: [product] });
+  const res = await h.load('app/api/pagos/route.ts').POST(request({ ...payment, metodo: 'PSE', sessionId: undefined }, { cookie: proof() }));
+  const url = new URL((await res.json()).url);
+  assert.equal(url.host, 'checkout.wompi.co');
+  assert.equal(url.searchParams.get('amount-in-cents'), '4100000');
+  assert.match(url.searchParams.get('redirect-url'), /^https:\/\/tienda.example\/gracias/);
+});
+test('status usa llave privada y devuelve solo estado de la referencia solicitada', async () => {
+  const h = harness({ wompi: { data: { id: 'tx-1', reference: ref, status: 'APPROVED', customer_email: form.email } } });
+  const res = await h.load('app/api/wompi/status/route.ts').POST(request({ transactionId: 'tx-1', reference: ref }));
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).data.customer_email, undefined);
+  assert.equal(h.state.calls[0].opts.headers.Authorization, 'Bearer prv_prod_test');
+});
+test('status no expone una transacción de otro pedido', async () => {
+  const h = harness({ wompi: { data: { id: 'tx-1', reference: 'other', status: 'APPROVED' } } });
+  assert.equal((await h.load('app/api/wompi/status/route.ts').POST(request({ transactionId: 'tx-1', reference: ref }))).status, 404);
+});
+test('confirm no aprueba una transacción pendiente ni una referencia distinta', async () => {
+  for (const tx of [{ id: 'tx-1', reference: ref, status: 'PENDING' }, { id: 'tx-1', reference: 'other', status: 'APPROVED' }]) {
+    const h = harness({ wompi: { data: tx } });
+    const res = await h.load('app/api/wompi/confirm/route.ts').POST(request({ transactionId: 'tx-1', reference: ref }));
+    assert.ok([202, 400].includes(res.status));
+    assert.equal(h.state.writes.length, 0);
+  }
+});
+test('confirm y webhook rechazan pago de monto/moneda incorrectos sin modificar pedido', async () => {
+  for (const tx of [{ amount_in_cents: 1, currency: 'COP' }, { amount_in_cents: 4100000, currency: 'USD' }]) {
+    const transaction = { id: 'tx-1', reference: ref, status: 'APPROVED', ...tx };
+    const h = harness({ ventas_realizadas: order, wompi: { data: transaction } });
+    const res = await h.load('app/api/wompi/confirm/route.ts').POST(request({ transactionId: 'tx-1', reference: ref }));
+    assert.equal(res.status, 400);
+    assert.equal(h.state.writes.length, 0);
+  }
+});
+test('webhook falla cerrado si falta secreto o firma', async () => {
+  for (const env of [{ WOMPI_EVENTS_SECRET: '' }, {}]) {
+    const h = harness({ env });
+    const res = await h.load('app/api/wompi/webhook/route.ts').POST(request({ event: 'transaction.updated', data: { transaction: { status: 'APPROVED' } } }));
+    assert.ok([401, 503].includes(res.status));
+    assert.equal(h.state.writes.length, 0);
+  }
+});
+test('checksum Wompi detecta manipulación', () => {
+  const h = harness();
+  const { validarChecksumEventoWompi } = h.load('app/lib/procesar-pedido-wompi-aprobado.ts');
+  const data = { transaction: { id: 'tx-1', status: 'APPROVED', amount_in_cents: 4100000 } };
+  const properties = ['transaction.id', 'transaction.status', 'transaction.amount_in_cents'];
+  const signature = { properties, checksum: crypto.createHash('sha256').update('tx-1APPROVED41000001234secret').digest('hex') };
+  assert.equal(validarChecksumEventoWompi(data, signature, 1234, 'secret'), true);
+  data.transaction.amount_in_cents = 1;
+  assert.equal(validarChecksumEventoWompi(data, signature, 1234, 'secret'), false);
+});
+
+test('stock se delega al RPC atómico por venta y no se marca la flag desde JavaScript', async () => {
+  const h = harness({ ventas_realizadas: { ...order, id: 'order-id', estado_pago: 'APROBADO', stock_descontado: false } });
+  const result = await h.load('app/lib/procesar-pedido-wompi-aprobado.ts').procesarPedidoWompiAprobado(ref, 'tx-1', { reference: ref, amount_in_cents: 4100000, currency: 'COP' });
+  assert.equal(result.ok, true);
+  assert.equal(h.state.rpcs.length, 1);
+  assert.equal(h.state.rpcs[0].name, 'descontar_stock_venta');
+  assert.equal(h.state.rpcs[0].args.p_venta_id, 'order-id');
+  assert.equal(h.state.writes.length, 0);
+});
+test('una venta ya descontada no vuelve a invocar descuento', async () => {
+  const h = harness({ ventas_realizadas: { ...order, id: 'order-id', estado_pago: 'APROBADO', stock_descontado: true } });
+  const result = await h.load('app/lib/procesar-pedido-wompi-aprobado.ts').procesarPedidoWompiAprobado(ref, 'tx-1', { reference: ref, amount_in_cents: 4100000, currency: 'COP' });
+  assert.equal(result.duplicado, true);
+  assert.equal(h.state.rpcs.length, 0);
+});
+test('si falla el RPC no se marca stock descontado', async () => {
+  const h = harness({ ventas_realizadas: { ...order, id: 'order-id', estado_pago: 'APROBADO', stock_descontado: false }, rpcError: { message: 'stock insuficiente' } });
+  const result = await h.load('app/lib/procesar-pedido-wompi-aprobado.ts').procesarPedidoWompiAprobado(ref, 'tx-1', { reference: ref, amount_in_cents: 4100000, currency: 'COP' });
+  assert.equal(result.ok, false);
+  assert.equal(h.state.writes.length, 0);
+});
+test('webhook firmado verifica referencia auténtica con Wompi, ignorando campos no firmados', async () => {
+  const transaction = { id: 'tx-1', reference: ref, status: 'APPROVED', amount_in_cents: 4100000, currency: 'COP' };
+  const h = harness({ ventas_realizadas: { ...order, estado_pago: 'APROBADO', stock_descontado: true }, wompi: { data: transaction } });
+  const body = { event: 'transaction.updated', timestamp: 1234, data: { transaction: { ...transaction, reference: 'attacker-ref' } },
+    signature: { properties: ['transaction.id', 'transaction.status', 'transaction.amount_in_cents'], checksum: crypto.createHash('sha256').update('tx-1APPROVED41000001234event_secret').digest('hex') } };
+  const res = await h.load('app/api/wompi/webhook/route.ts').POST(request(body));
+  assert.equal(res.status, 200);
+  assert.ok(h.state.filters.some(([field, value]) => field === 'referencia_wompi' && value === ref));
+  assert.equal(h.state.calls[0].opts.headers.Authorization, 'Bearer prv_prod_test');
+});

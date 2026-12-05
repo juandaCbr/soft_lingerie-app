@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { CheckCircle, ShoppingBag, Search, ClipboardCheck, Bike, Truck } from "lucide-react";
-import { useEffect, useState, Suspense, useRef } from "react";
+import { useEffect, useState, Suspense } from "react";
 import { useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
 import { useCart } from "@/context/CartContext";
@@ -10,32 +10,13 @@ import { esCiudadEnvioLocal } from "@/app/lib/checkout-config";
 import { CieloRosa } from "@/components/ui/CieloRosa";
 
 function GraciasContent() {
-    const [isMounted, setIsMounted] = useState(false);
     const searchParams = useSearchParams();
-    const [referencia, setReferencia] = useState('---');
-    const [ciudad, setCiudad] = useState('');
-    const [esValledupar, setEsValledupar] = useState(false);
-    const confirmEnviado = useRef(false);
+    const referencia = searchParams.get('ref') || '---';
+    const esValledupar = esCiudadEnvioLocal(searchParams.get('city') || '');
+    const [paymentState, setPaymentState] = useState<'checking' | 'approved' | 'pending' | 'failed'>('checking');
 
     const cartContext = useCart();
     const clearCart = cartContext?.clearCart;
-
-    useEffect(() => {
-        setIsMounted(true);
-        
-        // Extraer params de forma segura en el cliente
-        const ref = searchParams.get('ref') || '---';
-        const city = searchParams.get('city') || '';
-        
-        setReferencia(ref);
-        setCiudad(city);
-        setEsValledupar(esCiudadEnvioLocal(city));
-
-        // Vaciar el carrito automáticamente al llegar a la página de éxito
-        if (clearCart) {
-            clearCart();
-        }
-    }, [searchParams, clearCart]);
 
     // Tras PSE / checkout hosted, Wompi suele añadir el id de transacción a la URL de retorno.
     useEffect(() => {
@@ -44,14 +25,32 @@ function GraciasContent() {
             searchParams.get("transactionId") ||
             searchParams.get("transaction_id");
         const ref = searchParams.get("ref");
-        if ((!txId && !ref) || confirmEnviado.current) return;
-        confirmEnviado.current = true;
-        void fetch("/api/wompi/confirm", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ transactionId: txId, reference: ref }),
-        });
-    }, [searchParams]);
+        let cancelled = false;
+        let timeout: ReturnType<typeof setTimeout>;
+        const controller = new AbortController();
+        const started = Date.now();
+        const confirm = async () => {
+            if (!txId && !ref) { setPaymentState('failed'); return; }
+            try {
+                const response = await fetch('/api/wompi/confirm', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ transactionId: txId, reference: ref }), signal: controller.signal,
+                });
+                const result = await response.json();
+                if (cancelled) return;
+                if (response.ok && result.ok === true) {
+                    setPaymentState('approved');
+                    clearCart?.();
+                    return;
+                }
+                if (['DECLINED', 'ERROR', 'VOIDED'].includes(result.status)) { setPaymentState('failed'); return; }
+                setPaymentState('pending');
+            } catch { if (!cancelled) setPaymentState('pending'); }
+            if (!cancelled && Date.now() - started < 2 * 60_000) timeout = setTimeout(confirm, 3000);
+        };
+        timeout = setTimeout(confirm, 0);
+        return () => { cancelled = true; clearTimeout(timeout); controller.abort(); };
+    }, [searchParams, clearCart]);
 
     const copiarReferencia = () => {
         if (typeof navigator !== 'undefined' && navigator.clipboard) {
@@ -60,11 +59,14 @@ function GraciasContent() {
         }
     };
 
-    if (!isMounted) {
-        return <div className="min-h-screen bg-cream flex items-center justify-center">
-            <div className="w-10 h-10 border-4 border-ink/10 border-t-ink rounded-full animate-spin" />
-        </div>;
-    }
+    if (paymentState !== 'approved') return (
+        <main className="mx-auto min-h-screen max-w-xl px-6 py-20 text-center text-ink space-y-6">
+            <h1 className="font-display text-3xl font-bold">{paymentState === 'failed' ? 'El pago no fue aprobado' : 'Estamos verificando tu pago'}</h1>
+            <p>{paymentState === 'failed' ? 'Conservamos tu carrito. Revisa el estado del pedido antes de intentar otro pago.' : 'La aprobación aún no está confirmada. Si ya autorizaste el pago, espera y consulta el estado antes de volver a pagar.'}</p>
+            <p>Referencia: {referencia}</p>
+            <Link className="inline-block underline" href={`/rastreo?ref=${encodeURIComponent(referencia)}`}>Consultar mi pedido</Link>
+        </main>
+    );
 
     return (
         <main className="min-h-screen bg-cream px-2 pb-16 font-display text-ink sm:px-3">

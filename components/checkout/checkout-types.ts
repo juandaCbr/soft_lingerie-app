@@ -37,12 +37,13 @@ export type CheckoutCartLine = ProductoImagenes & {
   precio: number;
   quantity: number;
   talla_id?: number | string | null;
-  talla?: { nombre?: string | null } | null;
+  talla?: { nombre?: string | null; id?: number | string | null } | null;
   cart_item_id?: string | number;
 };
 
 /** Respuesta de Wompi o fila Realtime al confirmar pago. */
 export type WompiExitoPayload = {
+  id?: string;
   status?: string;
   estado_pago?: string;
 };

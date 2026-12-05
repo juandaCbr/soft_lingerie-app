@@ -1,0 +1,28 @@
+# Adaptar al server EXISTENTE de la tienda y al puerto de Next.js.
+# Zonas dentro de http {} (los contadores son compartidos por workers de nginx):
+limit_req_zone $binary_remote_addr zone=soft_checkout_rate:10m rate=8r/m;
+limit_req_zone $binary_remote_addr zone=soft_payment_status:10m rate=120r/m;
+
+# Locations dentro del server {}. No limitar el webhook con la zona del comprador.
+location ~ ^/api/(pagos|checkout/order)$ {
+    client_max_body_size 64k;
+    limit_req zone=soft_checkout_rate burst=5 nodelay;
+    limit_req_status 429;
+    proxy_pass http://127.0.0.1:3000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+}
+location ~ ^/api/wompi/(status|confirm)$ {
+    client_max_body_size 4k;
+    limit_req zone=soft_payment_status burst=20 nodelay;
+    limit_req_status 429;
+    proxy_pass http://127.0.0.1:3000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+}
+# Si existe Cloudflare/u otro proxy, real_ip debe aceptar SOLO sus redes confiables.
+# Cerrar acceso público directo al puerto Node; nginx debe sobrescribir X-Real-IP.
+# Validar con nginx -t antes de recargar. Este ejemplo no se instala automáticamente.

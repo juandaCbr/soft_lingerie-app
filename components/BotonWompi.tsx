@@ -1,17 +1,19 @@
 "use client";
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import toast from 'react-hot-toast';
 import { ExternalLink } from 'lucide-react';
 import { supabase } from '@/app/lib/supabase';
+import { getWompiSession } from '@/app/lib/wompi-browser';
+import type { CheckoutPaymentData, WompiExitoPayload } from './checkout/checkout-types';
 
 interface BotonWompiProps {
     montoTotal: number;
     referenciaPedido: string;
-    onExito: (datos: any) => void;
+    onExito: (datos: WompiExitoPayload) => void;
     disabled?: boolean;
     metodo?: string | null;
-    paymentData?: any;
+    paymentData?: Partial<CheckoutPaymentData>;
     email?: string;
     nombre?: string;
     telefono?: string;
@@ -25,6 +27,11 @@ export default function BotonWompi({
     const [cargando, setCargando] = useState(false);
     const [verificando, setVerificando] = useState(false);
     const [urlRedireccion, setUrlRedireccion] = useState<string | null>(null);
+    const [transactionId, setTransactionId] = useState<string | null>(null);
+    const busy = useRef(false);
+    const completed = useRef(false);
+    const onExitoRef = useRef(onExito);
+    useEffect(() => { onExitoRef.current = onExito; }, [onExito]);
 
     // Sistema de Realtime para confirmacion instantanea via DB
     useEffect(() => {
@@ -38,10 +45,13 @@ export default function BotonWompi({
                 'postgres_changes',
                 { event: 'UPDATE', schema: 'public', table: 'ventas_realizadas', filter: `id=eq.${pedidoId}` },
                 (payload) => {
-                    console.log("Cambio detectado en pedido via Realtime:", payload);
                     if (payload.new.estado_pago === 'APROBADO') {
+                        if (completed.current) return;
+                        completed.current = true;
+                        setVerificando(false);
+                        setTransactionId(null);
                         toast.success("¡Pago confirmado por el sistema!");
-                        onExito(payload.new);
+                        onExitoRef.current(payload.new);
                     }
                 }
             )
@@ -50,50 +60,77 @@ export default function BotonWompi({
         return () => {
             supabase.removeChannel(channel);
         };
-    }, [pedidoId, verificando, onExito]);
+    }, [pedidoId, verificando]);
 
     /** Alinea pedido, stock y notificación si el webhook falló o aún no llegó. */
-    const sincronizarVentaAprobada = async (transactionId: string) => {
+    const sincronizarVentaAprobada = useCallback(async (transactionId: string) => {
         try {
-            await fetch("/api/wompi/confirm", {
+            const response = await fetch("/api/wompi/confirm", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ transactionId }),
+                body: JSON.stringify({ transactionId, reference: referenciaPedido }),
             });
+            const result = await response.json();
+            return response.ok && result.ok === true;
         } catch {
-            /* no bloquear la UX */
+            return false;
         }
-    };
+    }, [referenciaPedido]);
 
     // Comentario: Sistema de polling (Fallback en caso de que Realtime falle o sea lento)
-    const iniciarPolling = (transactionId: string) => {
+    const iniciarPolling = (id: string) => {
+        setTransactionId(id);
         setVerificando(true);
-        const interval = setInterval(async () => {
+    };
+
+    useEffect(() => {
+        if (!transactionId || !verificando) return;
+        let cancelled = false;
+        let timeout: ReturnType<typeof setTimeout>;
+        const controller = new AbortController();
+        const started = Date.now();
+        const poll = async () => {
             try {
-                // Agregamos cache: 'no-store' para forzar datos frescos de Wompi
-                const res = await fetch(`${process.env.NEXT_PUBLIC_WOMPI_API_URL}/transactions/${transactionId}`, {
-                    headers: {
-                        'Authorization': `Bearer ${process.env.NEXT_PUBLIC_WOMPI_PUBLIC_KEY}`
-                    },
-                    cache: 'no-store'
+                const res = await fetch('/api/wompi/status', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ transactionId, reference: referenciaPedido }),
+                    signal: controller.signal,
                 });
                 const { data } = await res.json();
+                if (cancelled) return;
                 
-                if (data.status === 'APPROVED') {
-                    clearInterval(interval);
-                    await sincronizarVentaAprobada(transactionId);
-                    onExito(data);
-                } else if (['DECLINED', 'VOIDED', 'ERROR'].includes(data.status)) {
-                    clearInterval(interval);
+                if (res.ok && data?.status === 'APPROVED') {
+                    if (await sincronizarVentaAprobada(transactionId)) {
+                        if (!cancelled && !completed.current) {
+                            completed.current = true;
+                            onExitoRef.current(data);
+                            setVerificando(false);
+                            setTransactionId(null);
+                        }
+                        return;
+                    }
+                } else if (res.ok && ['DECLINED', 'VOIDED', 'ERROR'].includes(data?.status)) {
                     const motivo = data.status_message || "La transacción no pudo ser procesada.";
                     toast.error(`Pago fallido: ${motivo}`);
                     setVerificando(false);
+                    setTransactionId(null);
+                    return;
                 }
-            } catch (e) { /* Captura silenciosa */ }
-        }, 3000); 
-    };
+            } catch { /* Reintentar errores temporales, sin crear otra transacción. */ }
+            if (cancelled) return;
+            if (Date.now() - started > 10 * 60_000) {
+                toast.error('La confirmación sigue pendiente. Consulta tu pedido en Rastreo antes de volver a pagar.');
+                // Mantener bloqueado el botón evita un segundo cobro de un pago aún pendiente.
+                return;
+            }
+            timeout = setTimeout(poll, 3000);
+        };
+        timeout = setTimeout(poll, 3000);
+        return () => { cancelled = true; clearTimeout(timeout); controller.abort(); };
+    }, [transactionId, verificando, referenciaPedido, sincronizarVentaAprobada]);
 
     const procesarPagoNativo = async () => {
+        if (busy.current || verificando) return;
         if (!metodo) {
             toast.error("Elige un método de pago");
             return;
@@ -106,6 +143,7 @@ export default function BotonWompi({
 
         // Se eliminó la validación de PSE aquí porque ahora usamos el portal Hosted de Wompi
 
+        busy.current = true;
         setCargando(true);
         setUrlRedireccion(null);
 
@@ -115,9 +153,10 @@ export default function BotonWompi({
         });
 
         try {
-            let finalPaymentData = { ...paymentData };
+            const finalPaymentData = { phoneNequi: paymentData?.phoneNequi, installments: paymentData?.installments, token: undefined as string | undefined };
             
             const esTarjeta = metodo === 'CARD' || metodo === 'CREDIT_CARD' || metodo === 'DEBIT_CARD';
+            const session = (esTarjeta || metodo === 'NEQUI') ? await getWompiSession() : null;
 
             if (esTarjeta) {
                 if (!paymentData?.cardNumber || !paymentData?.expiry || !paymentData?.cvv) {
@@ -135,7 +174,7 @@ export default function BotonWompi({
                         cvc: paymentData.cvv.trim(),
                         exp_month: parts[0].padStart(2, '0'),
                         exp_year: parts[1].slice(-2),
-                        card_holder: paymentData.cardHolder.trim()
+                        card_holder: paymentData.cardHolder?.trim() || ''
                     })
                 });
                 const tokenRes = await resToken.json();
@@ -148,6 +187,8 @@ export default function BotonWompi({
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     metodo,
+                    sessionId: session?.sessionId,
+                    deviceId: session?.deviceData?.deviceID,
                     paymentData: finalPaymentData,
                     referencia: referenciaPedido,
                     monto: montoTotal,
@@ -172,14 +213,17 @@ export default function BotonWompi({
                 iniciarPolling(result.data.id);
             } else if (result.data?.status === 'APPROVED') {
                 toast.success("¡Pago aprobado!", { id: toastId });
-                await sincronizarVentaAprobada(result.data.id);
-                onExito(result.data);
+                if (await sincronizarVentaAprobada(result.data.id)) {
+                    completed.current = true;
+                    onExito(result.data);
+                } else iniciarPolling(result.data.id);
             } else {
                 iniciarPolling(result.data.id);
             }
-        } catch (error: any) {
-            toast.error(error.message || "Fallo en la pasarela de pagos", { id: toastId });
+        } catch (error: unknown) {
+            toast.error(error instanceof Error ? error.message : "Fallo en la pasarela de pagos", { id: toastId });
         } finally {
+            busy.current = false;
             setCargando(false);
         }
     };
@@ -202,7 +246,7 @@ export default function BotonWompi({
                 <div className="w-10 h-10 border-4 border-[#4a1d44]/10 border-t-[#4a1d44] rounded-full animate-spin mx-auto" />
                 <div>
                     <p className="text-xs font-black uppercase text-[#4a1d44] tracking-widest">Esperando confirmación</p>
-                    <p className="text-[12px] text-[#4a1d44]/60 mt-1">Por favor, confirma el pago en tu App Nequi</p>
+                    <p className="text-[12px] text-[#4a1d44]/60 mt-1">{metodo === 'NEQUI' ? 'Por favor, confirma el pago en tu App Nequi' : 'Estamos consultando el estado de tu pago.'}</p>
                 </div>
                 <div className="pt-2">
                    <p className="text-[12px] italic opacity-40 italic">Esta ventana se actualizará automáticamente apenas confirmes.</p>

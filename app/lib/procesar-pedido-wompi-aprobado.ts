@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import {
-  aplicarDescuentoStockDesdeDetalle,
+  aplicarDescuentoStockVenta,
   normalizarDetalleCompra,
 } from "@/app/lib/ventas-detalle-stock";
 
@@ -36,14 +36,16 @@ export function validarChecksumEventoWompi(
   timestamp: number | string | undefined,
   eventsSecret: string,
 ): boolean {
-  if (!signature?.properties?.length || !signature.checksum) return false;
+  if (!Array.isArray(signature?.properties) || !signature.properties.length ||
+      !signature.properties.every(prop => typeof prop === 'string') ||
+      typeof signature.checksum !== 'string' || !/^[a-f0-9]{64}$/i.test(signature.checksum)) return false;
   let concat = "";
   for (const prop of signature.properties) {
     concat += String(getByPath(data, prop) ?? "");
   }
   concat += String(timestamp ?? "") + eventsSecret;
   const local = crypto.createHash("sha256").update(concat).digest("hex");
-  return local.toLowerCase() === String(signature.checksum).toLowerCase();
+  return crypto.timingSafeEqual(Buffer.from(local, 'hex'), Buffer.from(signature.checksum, 'hex'));
 }
 
 async function enviarNotificacionPushover(mensaje: string) {
@@ -162,12 +164,18 @@ export type ProcesarPedidoResult = { ok: true; duplicado?: boolean } | { ok: fal
 export async function procesarPedidoWompiAprobado(
   reference: string,
   transactionId: string,
+  transaction: { reference: string; amount_in_cents: number; currency: string },
 ): Promise<ProcesarPedidoResult> {
   const supabaseAdmin = getAdmin();
 
   const pedido = await buscarVentaPorReferenciaWompi(supabaseAdmin, reference);
   if (!pedido) {
     return { ok: false, reason: "Pedido no encontrado" };
+  }
+  if (transaction.reference !== reference || transaction.currency !== 'COP' ||
+      !Number.isSafeInteger(transaction.amount_in_cents) || transaction.amount_in_cents <= 0 ||
+      transaction.amount_in_cents !== Math.round(Number(pedido.monto_total) * 100)) {
+    return { ok: false, reason: 'El monto, la moneda o la referencia del pago no coinciden con el pedido' };
   }
 
   // Si ya está APROBADO pero el stock aún no se descontó (crash previo entre la
@@ -242,21 +250,7 @@ export async function procesarPedidoWompiAprobado(
   // pero NO bloqueamos la notificación: la venta es real y el admin debe saberlo.
   let stockPendiente = false;
   try {
-    await aplicarDescuentoStockDesdeDetalle(supabaseAdmin, pedido.detalle_compra);
-
-    // Marcar stock_descontado=true atómicamente (condicional → idempotente).
-    const { error: flagErr } = await supabaseAdmin
-      .from("ventas_realizadas")
-      .update({ stock_descontado: true })
-      .eq("id", pedido.id as string)
-      .eq("stock_descontado", false);
-
-    if (flagErr) {
-      console.warn("procesarPedidoWompiAprobado: estado APROBADO pero flag stock_descontado no actualizada:", flagErr.message, {
-        referencia: reference,
-        pedidoId: pedido.id,
-      });
-    }
+    await aplicarDescuentoStockVenta(supabaseAdmin, String(pedido.id));
   } catch (stockErr) {
     // El descuento falló (error RPC / stock insuficiente). No marcamos la flag para
     // permitir un reintento seguro, pero continuamos para notificar la venta de todos modos.

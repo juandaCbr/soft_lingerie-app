@@ -283,6 +283,7 @@ Guardado como JSON en `ventas_realizadas.detalle_compra`: líneas de producto (i
 | `/api/pagos`                          | POST   | Crear transacción Wompi (tarjeta, Nequi, URL hosted PSE).     |
 | `/api/checkout/order`                 | POST   | Preparar pedido validado en servidor y sesión de compra. |
 | `/api/wompi/status`                   | POST   | Consultar estado con llave privada, sin exponer datos personales. |
+| `/api/wompi/acceptance`               | GET    | Consultar ambos contratos con `/merchants/info` y cabecera `x-merchant-public-key`. |
 | `/api/wompi/webhook`                  | POST   | Webhook de eventos Wompi.                                     |
 | `/api/wompi/confirm`                  | POST   | Confirmación manual/fallback de pago aprobado.                |
 | `/api/upload`                         | POST   | Subida de imágenes de producto (sharp → thumb + detail WebP). |
@@ -350,6 +351,7 @@ Ver `.env_example` completo. Mínimas para desarrollo:
 2. **Supabase en servidor:** usar service role solo en Route Handlers o RSC; nunca exponer `SUPABASE_SERVICE_ROLE_KEY` al cliente.
 3. **Admin:** toda ruta bajo `/admin` asume auth + `es_admin`; APIs admin validan sesión y perfil.
 4. **Pagos:** cambios en checkout/Wompi deben mantener idempotencia en `procesarPedidoWompiAprobado`.
+   Tarjeta y Nequi nativos requieren aceptación explícita de ambos contratos; enviar los tokens presentados como `acceptance_token` y `accept_personal_auth` (no `personal_data_auth_token`). PSE hosted recoge las aceptaciones en Wompi. El flujo nativo de tarjeta todavía no implementa el desafío 3DS: no activar `is_three_ds` sin implementar también sus estados e interfaz.
 5. **Stock:** descontar con `aplicarDescuentoStockVenta` → `descontar_stock_venta`, que bloquea el pedido, invoca el RPC existente `descontar_stock_pedido` y marca la flag dentro de la misma transacción; nunca duplicar la lógica de descuento. Eliminar pedidos nunca repone stock. Editar tallas en admin usa upsert diff + `recalcular_stock_producto`, nunca DELETE+INSERT masivo ni `productos.stock` escrito desde el form.
 6. **Imágenes:** nuevas subidas deben seguir el pipeline sharp existente y actualizar `imagenes_locales`. En producción `UPLOAD_DIR` es absoluto y externo; usar `path.resolve` y preservar `turbopackIgnore` junto con las validaciones de ruta existentes.
 7. **ISR:** home y catálogo usan `revalidate = 60`; tras cambios admin usar `/api/admin/revalidate-display`.

@@ -19,12 +19,18 @@ export async function POST(req: Request) {
   }
   try {
     const body = await req.json();
-    const { metodo, paymentData, referencia, sessionId, deviceId } = body;
+    const { metodo, paymentData, referencia, sessionId, deviceId, acceptance } = body;
     if (!validPaymentReference(referencia) || !['NEQUI', 'CARD', 'CREDIT_CARD', 'DEBIT_CARD', 'PSE', 'BANCOLOMBIA'].includes(metodo)) {
       return NextResponse.json({ error: 'Solicitud de pago inválida' }, { status: 400 });
     }
     if (!hasCheckoutProof(req, referencia)) {
       return NextResponse.json({ error: 'Tu sesión de compra venció. Vuelve a confirmar los datos de envío.' }, { status: 403 });
+    }
+    const nativePayment = !['PSE', 'BANCOLOMBIA'].includes(metodo);
+    if (nativePayment && (!acceptance ||
+        typeof acceptance.acceptance_token !== 'string' || !acceptance.acceptance_token.trim() || acceptance.acceptance_token.length > 10_000 ||
+        typeof acceptance.accept_personal_auth !== 'string' || !acceptance.accept_personal_auth.trim() || acceptance.accept_personal_auth.length > 10_000)) {
+      return NextResponse.json({ error: 'Lee y acepta los dos documentos de Wompi para continuar.' }, { status: 400 });
     }
     if (!['PSE', 'BANCOLOMBIA'].includes(metodo) && (typeof sessionId !== 'string' || !sessionId.trim() || sessionId.length > 512)) {
       return NextResponse.json({ error: 'No se pudo validar la sesión segura de Wompi. Recarga la página.' }, { status: 400 });
@@ -63,15 +69,6 @@ export async function POST(req: Request) {
 
     const amountInCents = Math.round(monto * 100);
 
-    // 1. Obtener token de aceptacion
-    const acceptanceResponse = await fetch(`${process.env.NEXT_PUBLIC_WOMPI_API_URL}/merchants/${process.env.NEXT_PUBLIC_WOMPI_PUBLIC_KEY}`);
-    if (!acceptanceResponse.ok) {
-      throw new Error("No se pudo conectar con Wompi para obtener el token de aceptacion.");
-    }
-    const merchantData = await acceptanceResponse.json();
-    const acceptance_token = merchantData.data.presigned_acceptance.acceptance_token;
-    const personal_data_auth_token = merchantData.data.presigned_personal_data_auth?.acceptance_token;
-
     // 2. Firma de integridad
     const integritySecret = process.env.WOMPI_INTEGRITY_SECRET;
     if (!integritySecret) {
@@ -98,9 +95,11 @@ export async function POST(req: Request) {
       reference: referencia,
       ...(typeof sessionId === 'string' && sessionId.length <= 512 && { session_id: sessionId }),
       signature: integrity_signature,
-      acceptance_token: acceptance_token,
-      // Se recomienda incluir personal_data_auth_token si el merchant lo tiene habilitado
-      ...(personal_data_auth_token && { personal_data_auth_token }),
+      // Son los tokens de los documentos presentados y aceptados en la interfaz.
+      ...(nativePayment && {
+        acceptance_token: acceptance.acceptance_token,
+        accept_personal_auth: acceptance.accept_personal_auth,
+      }),
       redirect_url: redirectUrlValid,
       customer_data: {
         ...(typeof deviceId === 'string' && deviceId.length <= 512 && { device_id: deviceId }),
@@ -149,7 +148,7 @@ export async function POST(req: Request) {
       const amountInCents = Math.round(monto * 100);
       
       // Asegurarnos de usar la llave pública correcta
-      const publicKey = process.env.NEXT_PUBLIC_WOMPI_PUBLIC_KEY || merchantData.data.public_key;
+      const publicKey = process.env.NEXT_PUBLIC_WOMPI_PUBLIC_KEY;
       
       if (!publicKey) {
         throw new Error("Llave pública de Wompi no encontrada en las variables de entorno.");
@@ -172,13 +171,20 @@ export async function POST(req: Request) {
       );
     }
 
+    console.info('Validación de solicitud Wompi', {
+      reference: referencia, method: metodo, amountInCents,
+      hasSession: Boolean(transactionPayload.session_id), hasDevice: Boolean(deviceId),
+      hasIp: Boolean(clientIp), hasAcceptance: Boolean(transactionPayload.acceptance_token),
+      hasPersonalAuth: Boolean(transactionPayload.accept_personal_auth),
+    });
     const wompiRes = await fetch(`${process.env.NEXT_PUBLIC_WOMPI_API_URL}/transactions`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${process.env.WOMPI_PRIVATE_KEY}`
       },
-      body: JSON.stringify(transactionPayload)
+      body: JSON.stringify(transactionPayload),
+      signal: AbortSignal.timeout(30_000),
     });
 
     const wompiData = await wompiRes.json();

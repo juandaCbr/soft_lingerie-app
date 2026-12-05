@@ -8,7 +8,7 @@ const crypto = require('node:crypto');
 const ts = require('typescript');
 
 function harness(options = {}) {
-  const state = { calls: [], writes: [], rpcs: [], filters: [], ...options };
+  const state = { calls: [], writes: [], rpcs: [], filters: [], logs: [], ...options };
   const env = { NEXT_PUBLIC_SITE_URL: 'https://tienda.example', WOMPI_INTEGRITY_SECRET: 'prod_integrity_secret',
     WOMPI_PRIVATE_KEY: 'prv_prod_test', NEXT_PUBLIC_WOMPI_PUBLIC_KEY: 'pub_prod_test',
     NEXT_PUBLIC_WOMPI_API_URL: 'https://production.wompi.co/v1', WOMPI_EVENTS_SECRET: 'event_secret', ...options.env };
@@ -29,7 +29,12 @@ function harness(options = {}) {
   } };
   const fetch = async (url, opts = {}) => {
     state.calls.push({ url, opts });
-    if (String(url).includes('/merchants/')) return Response.json({ data: { presigned_acceptance: { acceptance_token: 'accept' } } });
+    if (String(url).endsWith('/merchants/info')) return Response.json({ data: state.merchant || {
+      name: 'Comercio', email: 'private@example.test',
+      presigned_acceptance: { acceptance_token: 'terms-token', permalink: 'https://wompi.co/terms.pdf' },
+      presigned_personal_data_auth: { acceptance_token: 'data-token', permalink: 'https://wompi.com/data.pdf' },
+    } });
+    if (String(url).includes('/merchants/')) throw new Error('Endpoint de comercio obsoleto');
     return Response.json(state.wompi || { data: { id: 'tx-1', status: 'PENDING', reference: ref } });
   };
   function load(relative) {
@@ -49,7 +54,8 @@ function harness(options = {}) {
       return require(id);
     };
     const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true } }).outputText;
-    vm.runInThisContext('(function(require,module,exports,process,fetch){' + source + '\n})', { filename })(requireModule, mod, mod.exports, { env }, fetch);
+    const logger = Object.fromEntries(['info', 'warn', 'error', 'log'].map(method => [method, (...args) => state.logs.push(args)]));
+    vm.runInThisContext('(function(require,module,exports,process,fetch,console){' + source + '\n})', { filename })(requireModule, mod, mod.exports, { env }, fetch, logger);
     return mod.exports;
   }
   return { load, state };
@@ -63,7 +69,8 @@ function request(body, { origin = 'https://tienda.example', cookie = '' } = {}) 
   return new Request('https://tienda.example/api/pagos', { method: 'POST', headers: { 'content-type': 'application/json', origin, cookie, 'x-real-ip': '203.0.113.8' }, body: JSON.stringify(body) });
 }
 const proof = () => `soft_checkout_${ref}=` + crypto.createHmac('sha256', 'prod_integrity_secret').update(`checkout:${ref}`).digest('hex');
-const payment = { metodo: 'NEQUI', paymentData: { phoneNequi: '3001234567' }, referencia: ref, sessionId: 'session-1', monto: 1, email: 'attacker@example.test' };
+const payment = { metodo: 'NEQUI', paymentData: { phoneNequi: '3001234567' }, referencia: ref, sessionId: 'session-1', monto: 1, email: 'attacker@example.test',
+  acceptance: { acceptance_token: 'accepted-terms-token', accept_personal_auth: 'accepted-data-token' } };
 
 test('checkout calcula precios y envío desde el servidor y crea cookie HttpOnly', async () => {
   const h = harness({ productos: [product] });
@@ -108,6 +115,14 @@ test('pago ignora monto/email del navegador y envía sesión antifraude', async 
   assert.equal(payload.customer_email, form.email);
   assert.equal(payload.session_id, 'session-1');
   assert.equal(payload.ip, '203.0.113.8');
+  assert.equal(payload.acceptance_token, 'accepted-terms-token');
+  assert.equal(payload.accept_personal_auth, 'accepted-data-token');
+  assert.equal(payload.personal_data_auth_token, undefined);
+  assert.equal(h.state.calls.length, 1); // No reemplazar los tokens que aceptó el cliente por otros.
+  const logs = JSON.stringify(h.state.logs);
+  for (const secret of ['session-1', 'accepted-terms-token', 'accepted-data-token', 'prv_prod_test', form.email, form.telefono]) {
+    assert.ok(!logs.includes(secret), 'Los logs no deben contener secretos ni datos personales');
+  }
 });
 test('pago rechaza pedidos inexistentes, pagados y totales adulterados antes de llamar Wompi', async () => {
   for (const venta of [null, { ...order, estado_pago: 'APROBADO' }, { ...order, monto_total: 1 }]) {
@@ -127,11 +142,55 @@ test('pago exige cookie, origen válido y sesión Wompi para métodos nativos', 
 });
 test('PSE conserva hosted y usa monto y redirect propios de la tienda', async () => {
   const h = harness({ ventas_realizadas: order, productos: [product] });
-  const res = await h.load('app/api/pagos/route.ts').POST(request({ ...payment, metodo: 'PSE', sessionId: undefined }, { cookie: proof() }));
+  const res = await h.load('app/api/pagos/route.ts').POST(request({ ...payment, metodo: 'PSE', sessionId: undefined, acceptance: undefined }, { cookie: proof() }));
   const url = new URL((await res.json()).url);
   assert.equal(url.host, 'checkout.wompi.co');
   assert.equal(url.searchParams.get('amount-in-cents'), '4100000');
   assert.match(url.searchParams.get('redirect-url'), /^https:\/\/tienda.example\/gracias/);
+  assert.equal(h.state.calls.length, 0); // Hosted recoge su propia aceptación de contratos.
+});
+
+test('contratos usan merchants/info y la cabecera pública; no exponen datos del comercio', async () => {
+  const h = harness();
+  const res = await h.load('app/api/wompi/acceptance/route.ts').GET(request({}));
+  assert.equal(res.status, 200);
+  const result = await res.json();
+  assert.equal(result.terms.acceptance_token, 'terms-token');
+  assert.equal(result.personalData.acceptance_token, 'data-token');
+  assert.equal(result.email, undefined);
+  assert.equal(result.name, undefined);
+  assert.equal(h.state.calls[0].url, 'https://production.wompi.co/v1/merchants/info');
+  assert.equal(h.state.calls[0].opts.headers['x-merchant-public-key'], 'pub_prod_test');
+  assert.equal(h.state.calls[0].opts.headers.Authorization, undefined);
+});
+test('contratos fallan si Wompi omite uno o devuelve un enlace inseguro', async () => {
+  for (const merchant of [
+    { presigned_acceptance: { acceptance_token: 'token', permalink: 'https://wompi.co/terms.pdf' } },
+    { presigned_acceptance: { acceptance_token: 'token', permalink: 'javascript:alert(1)' },
+      presigned_personal_data_auth: { acceptance_token: 'token', permalink: 'https://wompi.com/data.pdf' } },
+  ]) {
+    const h = harness({ merchant });
+    assert.equal((await h.load('app/api/wompi/acceptance/route.ts').GET(request({}))).status, 502);
+  }
+});
+test('pago nativo exige los dos tokens aceptados y no admite el nombre antiguo', async () => {
+  for (const acceptance of [undefined, {}, { acceptance_token: 'token' },
+    { acceptance_token: 'token', personal_data_auth_token: 'token' },
+    { acceptance_token: 'token', accept_personal_auth: ' ' }]) {
+    const h = harness({ ventas_realizadas: order, productos: [product] });
+    const res = await h.load('app/api/pagos/route.ts').POST(request({ ...payment, acceptance }, { cookie: proof() }));
+    assert.equal(res.status, 400);
+    assert.equal(h.state.calls.length, 0);
+  }
+});
+test('tarjeta envía solo token/cuotas y ambos contratos con los nombres documentados', async () => {
+  const h = harness({ ventas_realizadas: order, productos: [product] });
+  const res = await h.load('app/api/pagos/route.ts').POST(request({ ...payment, metodo: 'CARD',
+    paymentData: { token: 'tok_prod_test', installments: 3 } }, { cookie: proof() }));
+  assert.equal(res.status, 200);
+  const payload = JSON.parse(h.state.calls[0].opts.body);
+  assert.deepEqual(payload.payment_method, { type: 'CARD', installments: 3, token: 'tok_prod_test' });
+  assert.equal(payload.accept_personal_auth, 'accepted-data-token');
 });
 test('status usa llave privada y devuelve solo estado de la referencia solicitada', async () => {
   const h = harness({ wompi: { data: { id: 'tx-1', reference: ref, status: 'APPROVED', customer_email: form.email } } });

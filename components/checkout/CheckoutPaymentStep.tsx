@@ -1,4 +1,9 @@
+"use client";
+
+import { useState } from 'react';
 import { Lock } from "lucide-react";
+import { CheckoutWompiConsent } from './CheckoutWompiConsent';
+import type { WompiAcceptedContracts } from '@/app/lib/wompi-acceptance';
 import BotonWompi from "@/components/BotonWompi";
 import type { CheckoutFormData, CheckoutPaymentData, MetodoPagoWompi, WompiExitoPayload } from "./checkout-types";
 import {
@@ -43,6 +48,8 @@ export function CheckoutPaymentStep({
   pedidoIdExistente,
   onVolverAEditar,
 }: CheckoutPaymentStepProps) {
+  const [acceptance, setAcceptance] = useState<WompiAcceptedContracts>();
+  const nativePayment = metodoPagoSeleccionado === 'CARD' || metodoPagoSeleccionado === 'NEQUI';
   return (
     <div className="flex flex-col items-stretch py-10 space-y-8 animate-in zoom-in duration-500">
       <div className="text-center space-y-2">
@@ -58,7 +65,10 @@ export function CheckoutPaymentStep({
           <div key={metodo.id} className="space-y-3">
             <button
               type="button"
-              onClick={() => onSelectMetodo(metodo.id)}
+              onClick={() => {
+                if (metodo.id !== metodoPagoSeleccionado) setAcceptance(undefined);
+                onSelectMetodo(metodo.id);
+              }}
               className={`group flex w-full items-center justify-between rounded-[1.5rem] border-2 p-4 transition-colors md:p-5 ${
                 metodoPagoSeleccionado === metodo.id
                   ? "border-ink bg-brand-accent/40"
@@ -106,12 +116,15 @@ export function CheckoutPaymentStep({
         ))}
       </div>
 
+      {nativePayment && <CheckoutWompiConsent key={metodoPagoSeleccionado} onChange={setAcceptance} />}
+
       <div className="w-full pt-4">
         <BotonWompi
           montoTotal={totalConEnvio}
           referenciaPedido={referenciaUnica}
           onExito={onPagoExito}
-          disabled={!metodoPagoSeleccionado}
+          disabled={!metodoPagoSeleccionado || (nativePayment && !acceptance)}
+          acceptance={acceptance}
           metodo={metodoPagoSeleccionado}
           paymentData={paymentData}
           email={formData.email}

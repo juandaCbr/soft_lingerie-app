@@ -6,6 +6,7 @@ import { ExternalLink } from 'lucide-react';
 import { supabase } from '@/app/lib/supabase';
 import { getWompiSession } from '@/app/lib/wompi-browser';
 import type { CheckoutPaymentData, WompiExitoPayload } from './checkout/checkout-types';
+import type { WompiAcceptedContracts } from '@/app/lib/wompi-acceptance';
 
 interface BotonWompiProps {
     montoTotal: number;
@@ -19,10 +20,11 @@ interface BotonWompiProps {
     telefono?: string;
     pedidoId?: string | null; // Nuevo prop para vigilar el pedido en DB
     ciudad?: string; // Nueva prop
+    acceptance?: WompiAcceptedContracts;
 }
 
 export default function BotonWompi({
-    montoTotal, referenciaPedido, onExito, disabled, metodo, paymentData, email, nombre, telefono, pedidoId, ciudad
+    montoTotal, referenciaPedido, onExito, disabled, metodo, paymentData, email, nombre, telefono, pedidoId, ciudad, acceptance
 }: BotonWompiProps) {
     const [cargando, setCargando] = useState(false);
     const [verificando, setVerificando] = useState(false);
@@ -130,7 +132,7 @@ export default function BotonWompi({
     }, [transactionId, verificando, referenciaPedido, sincronizarVentaAprobada]);
 
     const procesarPagoNativo = async () => {
-        if (busy.current || verificando) return;
+        if (disabled || busy.current || verificando) return;
         if (!metodo) {
             toast.error("Elige un método de pago");
             return;
@@ -138,6 +140,10 @@ export default function BotonWompi({
 
         if (metodo === 'NEQUI' && (!paymentData?.phoneNequi)) {
             toast.error("Ingresa tu número de celular para Nequi");
+            return;
+        }
+        if (!['PSE', 'BANCOLOMBIA'].includes(metodo) && !acceptance) {
+            toast.error('Lee y acepta los dos documentos de Wompi para continuar.');
             return;
         }
 
@@ -187,6 +193,7 @@ export default function BotonWompi({
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     metodo,
+                    acceptance,
                     sessionId: session?.sessionId,
                     deviceId: session?.deviceData?.deviceID,
                     paymentData: finalPaymentData,

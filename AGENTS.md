@@ -1,6 +1,16 @@
+<!-- Fase 0. Guía del repositorio para agentes. Resume la arquitectura vigente y enlaza las reglas de la migración de pagos. -->
 # AGENTS.md — Soft Lingerie App
 
 Guía de contexto para agentes de IA que trabajen en este repositorio. Describe el stack, la arquitectura, flujos críticos y convenciones del proyecto.
+
+## Migración de pagos
+
+Consultar [seguimiento y acuerdos](docs/payments/migration-progress.md) y [auditoría inicial](docs/payments/README.md) antes de intervenir en el checkout. La fase 0 documenta el sistema vigente. La integración nueva aún no está implementada.
+
+- Trabajar solo en la fase autorizada. Consultar decisiones clave y datos faltantes. Completar las pruebas y esperar aprobación expresa para avanzar, crear commits, subir cambios, aplicar migraciones o intervenir en producción.
+- Incluir al inicio de cada archivo nuevo o modificado una cabecera explicativa en español con propósito, responsabilidad, dependencias, fase y precauciones relevantes. Comentar las decisiones importantes.
+- Priorizar módulos independientes, contratos pequeños, tipado estricto y reutilización de lógica común. Aplicar SOLID y DRY sin anticipar abstracciones innecesarias.
+- Durante la transición, conservar los archivos. Mantener el código sustituido comentado entre marcas LEGACY-WOMPI de inicio y fin con fase, motivo y reemplazo. Revisar cada retirada con el usuario en la limpieza final.
 
 ---
 

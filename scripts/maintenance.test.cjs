@@ -137,12 +137,25 @@ test('rastreo, login, contacto, gracias, assets y confirmaciones siguen disponib
     assert.equal((await proxy(pageRequest(route))).status, 200);
   }
 });
-test('solo un admin autenticado puede revisar la tienda durante mantenimiento', async () => {
+test('mantenimiento bloquea inicio y catálogo incluso con sesión de administrador', async () => {
   for (const admin of [false, true]) {
     const h = harness({ row: { mantenimiento: true }, user: { id: 'user' }, admin });
-    const response = await h.load('proxy.ts').proxy(pageRequest('/productos', true));
-    assert.equal(response.status, admin ? 200 : 307);
+    for (const route of ['/', '/?vista=previa', '/productos', '/productos/123', '/carrito', '/checkout']) {
+      const response = await h.load('proxy.ts').proxy(pageRequest(route, true));
+      assert.equal(response.status, 307);
+      assert.equal(response.headers.get('location'), 'https://tienda.example/mantenimiento');
+    }
+    assert.equal(h.state.authReads, 0);
   }
+});
+
+test('activar mantenimiento bloquea la siguiente navegación aunque hubiera caché de tienda abierta', async () => {
+  const h = harness();
+  await h.load('app/lib/maintenance.ts').getMaintenanceState();
+  h.state.row = { mantenimiento: true };
+  assert.equal((await h.load('proxy.ts').proxy(pageRequest('/'))).status, 307);
+  h.state.row = { mantenimiento: false };
+  assert.equal((await h.load('proxy.ts').proxy(pageRequest('/'))).status, 200);
 });
 test('la protección del panel admin se conserva con mantenimiento activado o desactivado', async () => {
   for (const mantenimiento of [false, true]) {
@@ -154,8 +167,9 @@ test('la protección del panel admin se conserva con mantenimiento activado o de
     assert.equal((await h.load('proxy.ts').proxy(pageRequest('/admin', true))).status, 200);
   }
 });
-test('las cookies renovadas se conservan al redirigir durante mantenimiento', async () => {
+test('las cookies renovadas se conservan al redirigir al login durante mantenimiento', async () => {
   const h = harness({ row: { mantenimiento: true }, refresh: true });
-  const response = await h.load('proxy.ts').proxy(pageRequest('/checkout', true));
+  const response = await h.load('proxy.ts').proxy(pageRequest('/admin', true));
+  assert.equal(response.headers.get('location'), 'https://tienda.example/login');
   assert.equal(response.cookies.getAll()[0].value, 'refreshed');
 });

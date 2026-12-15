@@ -14,15 +14,12 @@ export async function proxy(request: NextRequest) {
   if (!adminRoute) {
     if (!isMaintenanceStorefrontPath(pathname)) return NextResponse.next();
     try {
-      if (!(await getMaintenanceState()).enabled) return NextResponse.next();
+      if (!(await getMaintenanceState(true)).enabled) return NextResponse.next();
     } catch {
       // La página de ayuda sigue disponible aun si la configuración no responde.
       return maintenanceRedirect(request);
     }
-    // En mantenimiento solo necesitamos autenticar a quien tiene cookies de sesión.
-    if (!request.cookies.getAll().some(cookie => cookie.name.startsWith('sb-') && cookie.name.includes('-auth-token'))) {
-      return maintenanceRedirect(request);
-    }
+    return maintenanceRedirect(request);
   }
   // Clonar respuesta para poder adjuntar Set-Cookie cuando Supabase refresca la sesión.
   let response = NextResponse.next({
@@ -79,24 +76,15 @@ export async function proxy(request: NextRequest) {
     }
   }
 
-  if (!adminRoute) {
-    if (!user) return maintenanceRedirect(request, response);
-    const { data: perfil } = await supabase.from('perfiles').select('es_admin').eq('id', user.id).single();
-    if (!perfil?.es_admin) return maintenanceRedirect(request, response);
-    // No permitir que una respuesta reservada para admin entre en caché compartida.
-    response.headers.set('Cache-Control', 'private, no-store');
-  }
-
   return response;
 }
 
-function maintenanceRedirect(request: NextRequest, source?: NextResponse) {
+function maintenanceRedirect(request: NextRequest) {
   const target = request.nextUrl.clone();
   target.pathname = '/mantenimiento';
   target.search = '';
   const response = NextResponse.redirect(target, 307);
   response.headers.set('Cache-Control', 'private, no-store');
-  source?.cookies.getAll().forEach(cookie => response.cookies.set(cookie));
   return response;
 }
 

@@ -2,7 +2,6 @@
 
 import { useEffect } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { supabase } from '@/app/lib/supabase';
 import { isMaintenanceStorefrontPath } from '@/app/lib/maintenance-paths';
 
 /** Actualiza también pestañas abiertas y páginas recuperadas de la caché del router. */
@@ -28,9 +27,7 @@ export function MaintenanceMonitor() {
         if (pathname === '/mantenimiento') {
           if (state.configured && !state.enabled) { router.replace('/'); router.refresh(); }
         } else if (state.enabled) {
-          const { data: { user } } = await supabase.auth.getUser();
-          const perfil = user ? (await supabase.from('perfiles').select('es_admin').eq('id', user.id).single()).data : null;
-          if (!disposed && !perfil?.es_admin) { router.replace('/mantenimiento'); router.refresh(); }
+          router.replace('/mantenimiento'); router.refresh();
         }
       } catch { /* El servidor sigue protegiendo navegación, pedidos y pagos. */ }
       finally { running = false; }

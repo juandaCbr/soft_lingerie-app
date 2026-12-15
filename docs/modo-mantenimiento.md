@@ -7,7 +7,7 @@
 3. En `/admin`, usar la tarjeta **Modo mantenimiento**. El enlace muestra **Ver mantenimiento** y abre `/mantenimiento` si la pausa está activada; cuando está desactivada, muestra **Ver tienda** y abre `/`. Para revisar el diseño sin activar la pausa, se puede abrir directamente `/mantenimiento?vista=previa`.
 4. Activar el interruptor para pausar la tienda. Desactivarlo reabre las ventas sin recompilar ni reiniciar PM2.
 
-Comprobar la pausa en una ventana privada: el administrador autenticado conserva acceso al catálogo. Las nuevas navegaciones reflejan el cambio en hasta 5 segundos; las pestañas abiertas se revisan cada 15 segundos y al recuperar el foco. Pedidos y cobros consultan el estado sin caché.
+La pausa también bloquea el inicio y el catálogo para el administrador autenticado; el panel `/admin` continúa disponible. Las nuevas navegaciones consultan el estado sin caché, igual que pedidos y cobros. Las pestañas abiertas se revisan cada 15 segundos y al recuperar el foco; la consulta pública de estado tiene una caché de hasta 5 segundos.
 
 ## Comportamiento
 

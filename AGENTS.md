@@ -1,11 +1,11 @@
-<!-- Fase 0. Guía del repositorio para agentes. Resume la arquitectura vigente y enlaza las reglas de la migración de pagos. -->
+<!-- Fases 0 y 1. Guía del repositorio para agentes. Resume la arquitectura vigente y enlaza las reglas de la migración de pagos. -->
 # AGENTS.md — Soft Lingerie App
 
 Guía de contexto para agentes de IA que trabajen en este repositorio. Describe el stack, la arquitectura, flujos críticos y convenciones del proyecto.
 
 ## Migración de pagos
 
-Consultar [seguimiento y acuerdos](docs/payments/migration-progress.md) y [auditoría inicial](docs/payments/README.md) antes de intervenir en el checkout. La fase 0 documenta el sistema vigente. La integración nueva aún no está implementada.
+Consultar [seguimiento y acuerdos](docs/payments/migration-progress.md), [auditoría inicial](docs/payments/README.md) y [contratos de pagos](docs/payments/architecture.md) antes de intervenir en el checkout. El núcleo independiente de la fase 1 está en `modules/payments/core`, aislado del checkout vigente. Los adaptadores dependerán de `modules/payments/contracts`. Mantener el núcleo libre de SDK, credenciales, Next.js y Supabase.
 
 - Trabajar solo en la fase autorizada. Consultar decisiones clave y datos faltantes. Completar las pruebas y esperar aprobación expresa para avanzar, crear commits, subir cambios, aplicar migraciones o intervenir en producción.
 - Incluir al inicio de cada archivo nuevo o modificado una cabecera explicativa en español con propósito, responsabilidad, dependencias, fase y precauciones relevantes. Comentar las decisiones importantes.

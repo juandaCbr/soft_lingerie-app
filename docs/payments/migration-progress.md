@@ -1,13 +1,20 @@
-<!-- Fase 0. Registro de avance y aprobaciones para retomar la migración sin confundir propuestas con cambios ejecutados. -->
+<!-- Fases 0 y 1. Registro de avance y aprobaciones para retomar la migración sin confundir propuestas con cambios ejecutados. -->
 # Migración de pagos de Soft Lingerie
 
-**Fase 0 completada. Fase 1 pendiente de autorización.** El checkout operativo sigue usando Wompi. Ver [auditoría y resultados reproducibles](README.md).
+**Fase 1 implementada y probada localmente.** El checkout operativo sigue usando Wompi. Ver [auditoría inicial](README.md) y [contratos del motor](architecture.md). La fase 2 requiere completar el procedimiento de cierre y obtener autorización.
 
 ## Punto de partida
 
 El árbol de trabajo estaba limpio en `main`, con la referencia local `origin/main` en el mismo commit. Se crearon con autorización la rama local `feature/migracion-pagos-davipay` y la etiqueta local `v1.0-pre-davipay` en `6cbd2a2b1d7c2b4e3708af16fc2f822062d2331c`. La etiqueta identifica el código previo. No respalda datos, secretos ni archivos externos al repositorio.
 
-En esta fase solo se añadió documentación y se actualizó la guía de agentes. No hay código retirado ni migraciones nuevas. Las pruebas y los hallazgos anteriores a la migración se registran en la auditoría.
+La fase 0 se publicó en la rama de migración con el commit `21da9bb`. Solo se añadió documentación y se actualizó la guía de agentes. Las pruebas y los hallazgos anteriores a la migración se registran en la auditoría.
+
+## Fase 1 · Contratos del motor
+
+- El usuario aprobó pesos COP enteros y positivos sin redondeos. También aprobó mantener los resultados inciertos pendientes de verificación, sin iniciar automáticamente otro cobro.
+- Se añadieron cinco archivos de dominio y un contrato de proveedor, enumerados en [arquitectura](architecture.md). Se crearon las pruebas `action.test.ts`, `money.test.ts` y `outcome.test.ts` en `tests/payments/`. Se actualizaron esta bitácora y `AGENTS.md`.
+- Pasaron las 12 pruebas nuevas y las 83 de referencia. TypeScript del proyecto y ESLint del módulo y sus pruebas pasaron. El entorno restringido de Windows impidió iniciar tsx, por lo que se ejecutaron las pruebas nuevas fuera de esa restricción. El diagnóstico global de ESLint de la fase 0 queda registrado por separado.
+- No se sustituyó ni comentó código anterior. No se modificó el checkout, el esquema de datos ni la configuración. No hay llamadas a proveedores en el módulo. La protección persistente contra concurrencia y la recuperación tras una caída quedan pendientes.
 
 ## Decisiones del usuario
 

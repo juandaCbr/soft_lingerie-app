@@ -1,0 +1,39 @@
+import 'server-only';
+import { createClient } from '@supabase/supabase-js';
+import { NextResponse } from 'next/server';
+
+export type MaintenanceState = { enabled: boolean; configured: boolean; updatedAt: string | null };
+const unconfigured: MaintenanceState = { enabled: false, configured: false, updatedAt: null };
+let cached: { state: MaintenanceState; until: number } | undefined;
+
+/** Solo las lecturas de navegación usan caché breve; pedidos y cobros siempre leen fresco. */
+export async function getMaintenanceState(fresh = false): Promise<MaintenanceState> {
+  if (!fresh && cached && cached.until > Date.now()) return cached.state;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return unconfigured;
+  const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: (input, init) => fetch(input, { ...init, cache: 'no-store', signal: AbortSignal.timeout(5_000) }) } });
+  const { data, error } = await db.from('configuracion_sitio').select('mantenimiento,actualizado_en').eq('id', 1).maybeSingle();
+  if (error && !['42P01', 'PGRST205'].includes(error.code)) throw new Error('No se pudo consultar el estado de la tienda');
+  const state = data && !error
+    ? { enabled: data.mantenimiento === true, configured: true, updatedAt: data.actualizado_en as string | null }
+    : unconfigured;
+  cached = { state, until: Date.now() + 5_000 };
+  return state;
+}
+
+export function clearMaintenanceCache() { cached = undefined; }
+
+/** No permite crear pedidos ni transacciones durante la pausa, incluso desde pestañas antiguas. */
+export async function maintenancePurchaseGuard(): Promise<Response | null> {
+  try {
+    if (!(await getMaintenanceState(true)).enabled) return null;
+    return NextResponse.json({ maintenance: true, redirect: '/mantenimiento',
+      error: 'Nuestra tienda está en actualización. Te atendemos por WhatsApp.' },
+    { status: 503, headers: { 'Cache-Control': 'no-store' } });
+  } catch {
+    return NextResponse.json({ error: 'No pudimos verificar la disponibilidad de la tienda. Intenta nuevamente en un momento.' },
+      { status: 503, headers: { 'Cache-Control': 'no-store' } });
+  }
+}

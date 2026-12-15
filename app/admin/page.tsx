@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/app/lib/supabase';
+import { MaintenanceControl } from '@/components/admin/MaintenanceControl';
 import {
   PlusCircle,
   ShoppingBag,
@@ -248,6 +249,10 @@ export default function AdminDashboard() {
           <Link href="/admin/pedidos?hoy=1" className="px-8 py-4 bg-[#4a1d44] text-white rounded-2xl font-bold text-[12px] uppercase tracking-widest hover:bg-[#5c2454] transition-colors shadow-lg">
             Ver pedidos hoy
           </Link>
+        </div>
+
+        <div className="mt-8">
+          <MaintenanceControl />
         </div>
 
       </div>

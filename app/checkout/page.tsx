@@ -178,6 +178,7 @@ export default function CheckoutPage() {
           lines: buildDetalleCompraFromCart(cart), reference: referenciaUnica || undefined }),
       });
       const result = await response.json();
+      if (result.maintenance === true) { router.replace('/mantenimiento'); return; }
       if (!response.ok) throw new Error(result.error || 'No se pudo preparar el pedido');
       setReferenciaUnica(result.reference);
       setPedidoIdExistente(result.id);

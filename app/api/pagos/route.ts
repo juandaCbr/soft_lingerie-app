@@ -5,6 +5,7 @@ import { getSiteUrl } from '@/app/lib/site-url';
 import { allowPaymentRequest, hasCheckoutProof, paymentClientIp, validPaymentOrigin, validPaymentReference } from '@/app/lib/payment-security';
 import { normalizarDetalleCompra } from '@/app/lib/ventas-detalle-stock';
 import { getCostoEnvioCheckout } from '@/app/lib/checkout-config';
+import { maintenancePurchaseGuard } from '@/app/lib/maintenance';
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -12,6 +13,8 @@ const supabaseAdmin = createClient(
 );
 
 export async function POST(req: Request) {
+  const maintenance = await maintenancePurchaseGuard();
+  if (maintenance) return maintenance;
   if (!validPaymentOrigin(req)) return NextResponse.json({ error: 'Origen no permitido' }, { status: 403 });
   const clientIp = paymentClientIp(req);
   if (!allowPaymentRequest(`pay:${clientIp || 'unknown'}`, 10)) {

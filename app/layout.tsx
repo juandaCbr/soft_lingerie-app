@@ -1,11 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import { Manrope, Outfit, Playfair_Display } from "next/font/google";
 import "./globals.css";
-import Navbar from "@/components/Navbar";
+import { SiteChrome } from "@/components/SiteChrome";
 // import DiscountModal from "@/components/DiscountModal"; // Desactivado: popup de bienvenida/descuento al cargar
 import { CartProvider } from "@/context/CartContext";
 import { Toaster } from "react-hot-toast";
-import SiteFooter from "@/components/SiteFooter";
 import GoogleAnalytics from "@/components/GoogleAnalytics";
 import { getSiteUrl } from "@/app/lib/site-url";
 
@@ -61,18 +60,15 @@ export default function RootLayout({
         <CartProvider>
           <GoogleAnalytics />
           <Toaster position="bottom-right" />
-          <Navbar />
           {/* <DiscountModal /> */}
           
           {/* AJUSTE GLOBAL: 
               pt-16 (para móviles) y md:pt-20 (para desktop) 
               Esto evita que el Navbar tape el contenido de cualquier página.
           */}
-          <div className="min-h-screen w-full overflow-x-hidden pt-16 md:pt-20">
+          <SiteChrome>
             {children}
-          </div>
-
-          <SiteFooter />
+          </SiteChrome>
         </CartProvider>
       </body>
     </html>

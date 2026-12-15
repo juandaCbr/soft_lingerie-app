@@ -208,6 +208,12 @@ export default function BotonWompi({
 
             const result = await res.json();
 
+            if (result.maintenance === true) {
+                toast.dismiss(toastId);
+                window.location.assign('/mantenimiento');
+                return;
+            }
+
             if (!res.ok) throw new Error(result.error || "Error al procesar el pago");
 
             if (result.url) {

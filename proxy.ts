@@ -5,8 +5,25 @@
  */
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
+import { getMaintenanceState } from '@/app/lib/maintenance';
+import { isMaintenanceStorefrontPath } from '@/app/lib/maintenance-paths';
 
 export async function proxy(request: NextRequest) {
+  const pathname = request.nextUrl.pathname;
+  const adminRoute = pathname === '/admin' || pathname.startsWith('/admin/');
+  if (!adminRoute) {
+    if (!isMaintenanceStorefrontPath(pathname)) return NextResponse.next();
+    try {
+      if (!(await getMaintenanceState()).enabled) return NextResponse.next();
+    } catch {
+      // La página de ayuda sigue disponible aun si la configuración no responde.
+      return maintenanceRedirect(request);
+    }
+    // En mantenimiento solo necesitamos autenticar a quien tiene cookies de sesión.
+    if (!request.cookies.getAll().some(cookie => cookie.name.startsWith('sb-') && cookie.name.includes('-auth-token'))) {
+      return maintenanceRedirect(request);
+    }
+  }
   // Clonar respuesta para poder adjuntar Set-Cookie cuando Supabase refresca la sesión.
   let response = NextResponse.next({
     request: {
@@ -44,10 +61,11 @@ export async function proxy(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  // matcher limita a /admin: misma cobertura que antes; login/navbar siguen usando el cliente en el browser.
-  if (request.nextUrl.pathname.startsWith('/admin')) {
+  if (adminRoute) {
     if (!user) {
-      return NextResponse.redirect(new URL('/login', request.url));
+      const redirect = NextResponse.redirect(new URL('/login', request.url));
+      response.cookies.getAll().forEach(cookie => redirect.cookies.set(cookie));
+      return redirect;
     }
 
     const { data: perfil } = await supabase
@@ -61,9 +79,27 @@ export async function proxy(request: NextRequest) {
     }
   }
 
+  if (!adminRoute) {
+    if (!user) return maintenanceRedirect(request, response);
+    const { data: perfil } = await supabase.from('perfiles').select('es_admin').eq('id', user.id).single();
+    if (!perfil?.es_admin) return maintenanceRedirect(request, response);
+    // No permitir que una respuesta reservada para admin entre en caché compartida.
+    response.headers.set('Cache-Control', 'private, no-store');
+  }
+
+  return response;
+}
+
+function maintenanceRedirect(request: NextRequest, source?: NextResponse) {
+  const target = request.nextUrl.clone();
+  target.pathname = '/mantenimiento';
+  target.search = '';
+  const response = NextResponse.redirect(target, 307);
+  response.headers.set('Cache-Control', 'private, no-store');
+  source?.cookies.getAll().forEach(cookie => response.cookies.set(cookie));
   return response;
 }
 
 export const config = {
-  matcher: ['/admin', '/admin/:path*'],
+  matcher: ['/', '/productos/:path*', '/carrito/:path*', '/checkout/:path*', '/tallas/:path*', '/registro/:path*', '/admin', '/admin/:path*'],
 };

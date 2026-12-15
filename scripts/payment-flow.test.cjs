@@ -9,7 +9,7 @@ const ts = require('typescript');
 
 function harness(options = {}) {
   const state = { calls: [], writes: [], rpcs: [], filters: [], logs: [], ...options };
-  const env = { NEXT_PUBLIC_SITE_URL: 'https://tienda.example', WOMPI_INTEGRITY_SECRET: 'prod_integrity_secret',
+  const env = { NEXT_PUBLIC_SUPABASE_URL: 'https://db.example', SUPABASE_SERVICE_ROLE_KEY: 'private-test', NEXT_PUBLIC_SITE_URL: 'https://tienda.example', WOMPI_INTEGRITY_SECRET: 'prod_integrity_secret',
     WOMPI_PRIVATE_KEY: 'prv_prod_test', NEXT_PUBLIC_WOMPI_PUBLIC_KEY: 'pub_prod_test',
     NEXT_PUBLIC_WOMPI_API_URL: 'https://production.wompi.co/v1', WOMPI_EVENTS_SECRET: 'event_secret', ...options.env };
   const cache = new Map();
@@ -43,6 +43,7 @@ function harness(options = {}) {
     const mod = { exports: {} };
     cache.set(filename, mod.exports);
     const requireModule = id => {
+      if (id === 'server-only') return {};
       if (id === '@supabase/supabase-js') return { createClient: () => db };
       if (id === 'next/server') return { NextResponse: { json(data, init) {
         const res = Response.json(data, init);
@@ -269,4 +270,25 @@ test('webhook firmado verifica referencia auténtica con Wompi, ignorando campos
   assert.equal(res.status, 200);
   assert.ok(h.state.filters.some(([field, value]) => field === 'referencia_wompi' && value === ref));
   assert.equal(h.state.calls[0].opts.headers.Authorization, 'Bearer prv_prod_test');
+});
+
+test('mantenimiento bloquea nuevos pedidos y cobros antes de escribir o llamar Wompi', async () => {
+  for (const route of ['app/api/checkout/order/route.ts', 'app/api/pagos/route.ts']) {
+    const h = harness({ configuracion_sitio: { mantenimiento: true, actualizado_en: '2026-12-15T12:00:00Z' } });
+    const response = await h.load(route).POST(request(route.includes('checkout') ? { formData: form, lines: [line] } : payment, { cookie: proof() }));
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).maintenance, true);
+    assert.equal(h.state.writes.length, 0);
+    assert.equal(h.state.rpcs.length, 0);
+    assert.equal(h.state.calls.length, 0);
+  }
+});
+
+test('mantenimiento no bloquea la confirmación de pagos ya aprobados', async () => {
+  const h = harness({ configuracion_sitio: { mantenimiento: true },
+    ventas_realizadas: { ...order, estado_pago: 'APROBADO', stock_descontado: true },
+    wompi: { data: { id: 'tx-1', reference: ref, status: 'APPROVED', amount_in_cents: 4100000, currency: 'COP' } } });
+  const response = await h.load('app/api/wompi/confirm/route.ts').POST(request({ transactionId: 'tx-1', reference: ref }));
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).ok, true);
 });

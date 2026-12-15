@@ -5,8 +5,11 @@ import { allowPaymentRequest, checkoutProof, hasCheckoutProof, paymentClientIp, 
 import { COLOMBIA_COMPLETA } from '@/app/lib/colombia';
 import { getCostoEnvioCheckout } from '@/app/lib/checkout-config';
 import { normalizeNombreCliente, validarNombreCompleto } from '@/app/lib/utils';
+import { maintenancePurchaseGuard } from '@/app/lib/maintenance';
 
 export async function POST(req: Request) {
+  const maintenance = await maintenancePurchaseGuard();
+  if (maintenance) return maintenance;
   if (!validPaymentOrigin(req)) return NextResponse.json({ error: 'Origen no permitido' }, { status: 403 });
   if (!allowPaymentRequest(`checkout:${paymentClientIp(req) || 'unknown'}`, 8, 15 * 60_000)) {
     return NextResponse.json({ error: 'Has creado varios pedidos. Espera unos minutos antes de continuar.' }, { status: 429 });

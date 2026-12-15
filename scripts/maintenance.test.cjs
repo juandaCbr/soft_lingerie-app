@@ -122,25 +122,46 @@ test('el estado público no expone datos de configuración privados', async () =
   assert.deepEqual(await response.json(), { enabled: true, configured: true });
   assert.equal(response.headers.get('cache-control'), 'no-store');
 });
-test('visitantes van a mantenimiento desde todas las rutas comerciales y sin bucles', async () => {
+const publicPages = ['/', '/productos', '/productos/123?color=2', '/carrito', '/checkout', '/tallas', '/tallas/M/pdf',
+  '/registro', '/contacto', '/rastreo?ref=pedido', '/verificar', '/gracias?id=tx-1', '/pagina-futura',
+  '/politicas/privacidad', '/productos/oferta.html', '/api-publica', '/administrator', '/images-ofertas'];
+
+test('el matcher real de Next ejecuta el proxy para todas las páginas, incluidas rutas futuras', () => {
+  const { unstable_doesMiddlewareMatch } = require('next/experimental/testing/server');
+  const { config } = harness().load('proxy.ts');
+  for (const route of [...publicPages, '/admin', '/admin/pedidos', '/login', '/mantenimiento']) {
+    assert.equal(unstable_doesMiddlewareMatch({ config, url: 'https://tienda.example' + route }), true, route);
+  }
+});
+
+test('todas las páginas públicas y las rutas futuras redirigen a mantenimiento', async () => {
   const h = harness({ row: { mantenimiento: true } }); const { proxy } = h.load('proxy.ts');
-  for (const route of ['/', '/productos', '/productos/123?color=2', '/carrito', '/checkout', '/tallas', '/registro']) {
+  for (const route of publicPages) {
     const response = await proxy(pageRequest(route));
     assert.equal(response.status, 307); assert.equal(response.headers.get('location'), 'https://tienda.example/mantenimiento');
     assert.equal(response.headers.get('cache-control'), 'private, no-store');
   }
   assert.equal(h.state.authReads, 0);
 });
-test('rastreo, login, contacto, gracias, assets y confirmaciones siguen disponibles', async () => {
+test('mantenimiento, login administrativo, assets y APIs siguen disponibles sin bucles', async () => {
   const h = harness({ row: { mantenimiento: true } }); const { proxy } = h.load('proxy.ts');
-  for (const route of ['/mantenimiento', '/rastreo', '/login', '/verificar', '/contacto', '/gracias', '/api/wompi/webhook', '/api/wompi/confirm', '/uploads/productos/a.webp', '/_next/image', '/robots.txt', '/sitemap.xml']) {
+  for (const route of ['/mantenimiento', '/mantenimiento/', '/mantenimiento?vista=previa', '/login', '/login/',
+    '/api/wompi/webhook', '/api/wompi/confirm', '/api/site-status', '/api/admin/maintenance', '/uploads/productos/a.webp',
+    '/_next/image', '/_next/static/main.js', '/images/maintenance/bloom.webp', '/logo.jpg', '/icon.png', '/favicon.ico',
+    '/.well-known/acme-challenge/token', '/robots.txt', '/sitemap.xml', '/google63e057e8b4079ab1.html']) {
     assert.equal((await proxy(pageRequest(route))).status, 200);
   }
+  assert.equal(h.state.reads, 0);
+});
+
+test('sin mantenimiento todas las páginas públicas conservan su respuesta normal', async () => {
+  const h = harness();
+  for (const route of publicPages) assert.equal((await h.load('proxy.ts').proxy(pageRequest(route))).status, 200);
 });
 test('mantenimiento bloquea inicio y catálogo incluso con sesión de administrador', async () => {
   for (const admin of [false, true]) {
     const h = harness({ row: { mantenimiento: true }, user: { id: 'user' }, admin });
-    for (const route of ['/', '/?vista=previa', '/productos', '/productos/123', '/carrito', '/checkout']) {
+    for (const route of [...publicPages, '/?vista=previa']) {
       const response = await h.load('proxy.ts').proxy(pageRequest(route, true));
       assert.equal(response.status, 307);
       assert.equal(response.headers.get('location'), 'https://tienda.example/mantenimiento');

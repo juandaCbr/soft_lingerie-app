@@ -27,6 +27,7 @@ export async function PATCH(request: Request) {
     .update({ mantenimiento: body.enabled, actualizado_en: new Date().toISOString() }).eq('id', 1)
     .select('mantenimiento,actualizado_en').single();
   if (error || !data) return NextResponse.json({ error: 'No se guardó el cambio. Comprueba que la migración de mantenimiento esté aplicada.' }, { status: 503, headers });
+  // Invalidar y confirmar el cambio solo después de persistirlo, nunca de forma optimista.
   clearMaintenanceCache();
   return NextResponse.json({ enabled: data.mantenimiento === true, configured: true, updatedAt: data.actualizado_en }, { headers });
 }

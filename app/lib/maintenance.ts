@@ -6,7 +6,7 @@ export type MaintenanceState = { enabled: boolean; configured: boolean; updatedA
 const unconfigured: MaintenanceState = { enabled: false, configured: false, updatedAt: null };
 let cached: { state: MaintenanceState; until: number } | undefined;
 
-/** Solo las lecturas de navegación usan caché breve; pedidos y cobros siempre leen fresco. */
+/** El monitor público usa caché breve; navegación, pedidos y cobros leen fresco. */
 export async function getMaintenanceState(fresh = false): Promise<MaintenanceState> {
   if (!fresh && cached && cached.until > Date.now()) return cached.state;
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -15,6 +15,7 @@ export async function getMaintenanceState(fresh = false): Promise<MaintenanceSta
   const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false },
     global: { fetch: (input, init) => fetch(input, { ...init, cache: 'no-store', signal: AbortSignal.timeout(5_000) }) } });
   const { data, error } = await db.from('configuracion_sitio').select('mantenimiento,actualizado_en').eq('id', 1).maybeSingle();
+  // Una migración aún pendiente no cierra la tienda; otros fallos sí impiden autorizar compras nuevas.
   if (error && !['42P01', 'PGRST205'].includes(error.code)) throw new Error('No se pudo consultar el estado de la tienda');
   const state = data && !error
     ? { enabled: data.mantenimiento === true, configured: true, updatedAt: data.actualizado_en as string | null }

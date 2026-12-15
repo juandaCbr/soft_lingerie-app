@@ -1,19 +1,21 @@
 /**
  * Next.js 16: convención `proxy.ts` (sustituye `middleware.ts` deprecado).
  * Supabase SSR: cookies con `getAll`/`setAll` (la API `get`/`set`/`remove` está deprecada en @supabase/ssr).
- * Este archivo es el único que usa `createServerClient`; el resto de la app usa `createBrowserClient` en app/lib/supabase.ts.
+ * La protección del panel usa Supabase SSR; las APIs admin validan su sesión con app/lib/admin-auth.ts.
  */
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { getMaintenanceState } from '@/app/lib/maintenance';
-import { isMaintenanceStorefrontPath } from '@/app/lib/maintenance-paths';
+import { isMaintenancePublicPage } from '@/app/lib/maintenance-paths';
 
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   const adminRoute = pathname === '/admin' || pathname.startsWith('/admin/');
+  // El panel conserva su autenticación; ser admin no permite saltarse la pausa en páginas públicas.
   if (!adminRoute) {
-    if (!isMaintenanceStorefrontPath(pathname)) return NextResponse.next();
+    if (!isMaintenancePublicPage(pathname)) return NextResponse.next();
     try {
+      // Leer sin caché para que activar la pausa bloquee la siguiente navegación.
       if (!(await getMaintenanceState(true)).enabled) return NextResponse.next();
     } catch {
       // La página de ayuda sigue disponible aun si la configuración no responde.
@@ -83,11 +85,13 @@ function maintenanceRedirect(request: NextRequest) {
   const target = request.nextUrl.clone();
   target.pathname = '/mantenimiento';
   target.search = '';
+  // Temporal y sin caché: al reabrir la tienda no debe persistir la redirección.
   const response = NextResponse.redirect(target, 307);
   response.headers.set('Cache-Control', 'private, no-store');
   return response;
 }
 
 export const config = {
-  matcher: ['/', '/productos/:path*', '/carrito/:path*', '/checkout/:path*', '/tallas/:path*', '/registro/:path*', '/admin', '/admin/:path*'],
+  // Cubrir también páginas futuras: las excepciones operativas se resuelven arriba.
+  matcher: ['/:path*'],
 };

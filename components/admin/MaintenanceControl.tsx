@@ -53,7 +53,7 @@ export function MaintenanceControl() {
           <div className={`grid h-12 w-12 shrink-0 place-items-center rounded-2xl ${state?.enabled ? 'bg-ink text-white' : 'bg-brand-accent/50 text-ink'}`}><Wrench size={23} aria-hidden /></div>
           <div className="min-w-0">
             <h2 id="maintenance-title" className="text-xl font-bold">Modo mantenimiento</h2>
-            <p className="mt-1 max-w-xl text-sm leading-relaxed text-ink/65">Pausa la tienda y dirige a tus visitantes a WhatsApp. Conservas el acceso al panel y al rastreo de pedidos.</p>
+            <p className="mt-1 max-w-xl text-sm leading-relaxed text-ink/65">Pausa todas las páginas públicas y dirige a tus visitantes a WhatsApp. Conservas el acceso al panel para gestionar tus pedidos.</p>
             <p aria-live="polite" className="mt-3 inline-flex items-center gap-2 text-sm font-semibold">
               {loading || saving ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <CheckCircle2 size={16} aria-hidden />}
               {saving ? 'Guardando cambio…' : loading ? 'Consultando estado…' : error ? 'Estado pendiente de confirmar' : !state?.configured ? 'Configuración pendiente' : state.enabled ? 'Mantenimiento activo · ventas online pausadas' : 'Tienda abierta'}

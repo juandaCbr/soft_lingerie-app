@@ -64,9 +64,9 @@ export default function MaintenancePage() {
                 <PackageCheck size={23} strokeWidth={1.6} className="mt-0.5 shrink-0" aria-hidden />
                 <div className="min-w-0">
                   <p className="text-sm font-semibold">¿Ya tienes un pedido?</p>
-                  <Link href="/rastreo" className="mt-1 inline-flex min-h-8 items-center gap-2 text-sm text-ink/80 underline decoration-ink/30 underline-offset-4 hover:text-ink">
-                    Consulta su estado <ArrowRight size={15} aria-hidden />
-                  </Link>
+                  <a href={whatsapp} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex min-h-11 items-center gap-2 text-sm text-ink/80 underline decoration-ink/30 underline-offset-4 hover:text-ink">
+                    Consulta por WhatsApp <ArrowRight size={15} aria-hidden />
+                  </a>
                 </div>
               </div>
             </div>

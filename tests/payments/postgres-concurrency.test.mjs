@@ -1,4 +1,4 @@
-// Fase 14.6. Arranca procesos Node aislados con esbuild y psql. Solo clúster temporal y simulación.
+// Fase 14.7. Prueba opcional con Edge y SDK temporal. Solo clúster local, esbuild y psql sin red externa.
 import { build } from 'esbuild';
 // Fase 14. Verifica el borrado condicional frente a una aprobación en otra sesión del clúster temporal.
 /**
@@ -213,19 +213,54 @@ test('PostgreSQL temporal: concurrencia, permisos y recuperación', async t => {
         builder.onResolve({filter:/^server-only$/}, () => ({path:'server-only', namespace:'local'}));
         builder.onLoad({filter:/.*/, namespace:'local'}, () => ({contents:''}));
       } }] });
-    function launch(mode, ref) {
+    function launch(mode, ref, input) {
       return new Promise((resolve, reject) => {
-        execFile(process.execPath,[worker, mode, ref], { ...options, env:{
+        const child = execFile(process.execPath,[worker, mode, ref], { ...options, env:{
           SystemRoot:process.env.SystemRoot, PGPORT:port, PGPASSWORD:password, PGCLIENTENCODING:'UTF8',
           NODE_ENV:'test', DAVIPAY_PAYMENT_MODE:'simulation', CHECKOUT_SESSION_SECRET:password,
         } }, (error,out,err) => {
           if (error) return reject(new Error(error.code === 42 ? 'Caída simulada' : err || error.message));
           try { resolve(JSON.parse(out)); } catch (failure) { reject(failure); }
         });
+        if (input) child.stdin.end(JSON.stringify(input));
       });
     }
     // Dejar existencias disponibles para detectar cualquier descuento indebido.
     await query('update productos set stock=5; update producto_tallas set stock_talla=5');
+    if (process.env.TEST_CARD_BROWSER === '1') {
+      await t.test('14.7 formulario, cookie HttpOnly, reserva y recuperación tras recarga', async () => {
+        const { checkCardSdk } = await import('./preview/sdk-check.mjs');
+        const reference = 'SOFT-1796396400000-browser';
+        await query(`insert into ventas_realizadas(id,referencia_pedido,monto_total,detalle_compra)
+          values (9,'${reference}',7500,'[{"id":1,"talla_id":1,"quantity":1}]')`);
+        const session = (await launch('session',reference)).result;
+        let sends = 0;
+        let attempt;
+        await checkCardSdk({reference, session, async submit(input) {
+          const post = data => launch('browser',reference,data);
+          await assert.rejects(post({...input,cookie:''}), /Pedido no autorizado/);
+          await assert.rejects(post({...input,body:{...input.body,amount:1}}), /Solicitud de tarjeta inválida/);
+          const first = await post(input);
+          const replay = await post(input);
+          sends = first.sends + replay.sends;
+          attempt = first.result.attemptReference;
+          assert.equal(replay.result.attemptReference,attempt);
+          assert.equal(replay.sends,0);
+          return first.result;
+        }});
+        assert.equal(sends,1);
+        const snapshot = `select referencia_intento,estado,version from transacciones_pago
+          where referencia_pedido='${reference}'`;
+        assert.equal(await query(snapshot),attempt+'|PENDING|2');
+        assert.deepEqual(await launch('recover','903'), {result:['RECORDED'],sends:0});
+        assert.equal(await query(snapshot),attempt+'|APPROVED|3');
+        assert.equal(await query(`select estado_pago,stock_descontado,stock_talla
+          from ventas_realizadas,producto_tallas where referencia_pedido='${reference}'`),'PENDIENTE|f|5');
+        assert.equal(await query(`select count(*) from eventos_pago e join transacciones_pago t on t.id=e.intento_id
+          where t.referencia_pedido='${reference}' and (row_to_json(e)::text || row_to_json(t)::text)
+          ~ 'sim_result|4242424242424242|test@example.com|soft_checkout_'`),'0');
+      });
+    }
     for (const [i,mode] of ['parallel','timeout','crash','lost'].entries()) {
       await t.test('14.6 reserva y recuperación en procesos distintos: '+mode, async () => {
         const ref = 'SOFT-1796396400000-'+mode;

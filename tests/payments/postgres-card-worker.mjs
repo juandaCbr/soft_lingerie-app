@@ -1,5 +1,7 @@
 ﻿// Fase 14.6. Proceso efímero del ensayo PostgreSQL 17. Solo datos sintéticos y psql local.
 // El arnés suministra el puerto y la contraseña aleatoria. Ningún acceso a Apify ni a .env.
+// Fase 14.7. Recibe la petición ficticia por stdin. Nunca pasar la sesión ni el token como argumentos.
+import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { issueSession } from '../../modules/checkout/server/session';
 import { localCardProcessor } from '../../modules/payments/server/local-card';
@@ -38,16 +40,31 @@ async function run() {
     for (const ref of await history.pending()) results.push(await reader.recover(ref));
     return results;
   }
-  const order = await history.order(reference);
-  const cookie = 'soft_checkout_' + reference + '=' + issueSession(reference, order);
+  // LEGACY-WOMPI | FASE 14.7 | INICIO · Separar emisión y verificación para la prueba del navegador.
+  // const order = await history.order(reference);
+  // const cookie = 'soft_checkout_' + reference + '=' + issueSession(reference, order);
+  // LEGACY-WOMPI | FASE 14.7 | FIN
+  if (mode === 'session') return issueSession(reference, await history.order(reference));
   const submit = localCardProcessor(merchantId, history, {
-    async createPayment(attempt) {
+    async createPayment(attempt, input) {
       sends++;
+      if (mode === 'browser') {
+        if (input.token !== 'sim_result') throw Error('Marcador inesperado');
+        return { ...attempt, transactionId:'903', outcome:{ status:'PENDING', reason:'PROCESSING' } };
+      }
       if (mode === 'crash') process.exit(42);
       if (mode === 'timeout') throw Error('Sin respuesta');
       return { ...attempt, transactionId:'902', outcome:{ status:'PENDING', reason:'PROCESSING' } };
     },
   });
+  if (mode === 'browser') {
+    const { cookie, body } = JSON.parse(readFileSync(0,'utf8'));
+    const req = new Request('http://localhost:3000/preview/card', {
+      method:'POST', headers:{cookie,'content-type':'application/json'}, body:JSON.stringify(body),
+    });
+    return submit(req, await req.json());
+  }
+  const cookie = 'soft_checkout_' + reference + '=' + issueSession(reference, await history.order(reference));
   return submit(new Request('http://localhost/', { headers:{cookie} }),
     {orderReference:reference, token:'sim_local'});
 }

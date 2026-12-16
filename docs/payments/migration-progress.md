@@ -1,7 +1,7 @@
-<!-- Fases 0 y 1. Registro de avance y aprobaciones para retomar la migración sin confundir propuestas con cambios ejecutados. -->
+<!-- Fases 0 a 2. Registro de avance y aprobaciones para retomar la migración sin confundir propuestas con cambios ejecutados. -->
 # Migración de pagos de Soft Lingerie
 
-**Fase 1 implementada y probada localmente.** El checkout operativo sigue usando Wompi. Ver [auditoría inicial](README.md) y [contratos del motor](architecture.md). La fase 2 requiere completar el procedimiento de cierre y obtener autorización.
+**Fase 2 preparada y probada localmente.** El checkout operativo sigue usando Wompi. Ver [auditoría inicial](README.md), [contratos del motor](architecture.md) e [historial](history.md). La fase 3 requiere completar el procedimiento de cierre y obtener autorización.
 
 ## Punto de partida
 
@@ -15,6 +15,15 @@ La fase 0 se publicó en la rama de migración con el commit `21da9bb`. Solo se 
 - Se añadieron cinco archivos de dominio y un contrato de proveedor, enumerados en [arquitectura](architecture.md). Se crearon las pruebas `action.test.ts`, `money.test.ts` y `outcome.test.ts` en `tests/payments/`. Se actualizaron esta bitácora y `AGENTS.md`.
 - Pasaron las 12 pruebas nuevas y las 83 de referencia. TypeScript del proyecto y ESLint del módulo y sus pruebas pasaron. El entorno restringido de Windows impidió iniciar tsx, por lo que se ejecutaron las pruebas nuevas fuera de esa restricción. El diagnóstico global de ESLint de la fase 0 queda registrado por separado.
 - No se sustituyó ni comentó código anterior. No se modificó el checkout, el esquema de datos ni la configuración. No hay llamadas a proveedores en el módulo. La protección persistente contra concurrencia y la recuperación tras una caída quedan pendientes.
+
+La fase 1 se publicó en la rama de migración con el commit `938a3af`.
+
+## Fase 2 · Historial y persistencia
+
+- Se aprobaron las dos tablas de historial y la referencia independiente, la edición tras rechazo definitivo, el bloqueo durante pagos abiertos o en revisión, conservar los pedidos con historial y mantener los eventos sin purga automática. Ante dos cobros, conservar evidencia de ambos y exigir revisión manual sin duplicar la venta ni el inventario y sin reembolsar automáticamente.
+- Se prepararon `scripts/sql/2026-12-15-historial-pagos.sql`, su reversión en `scripts/sql/rollback/`, `tests/payments/history.test.cjs` y [la guía de historial](history.md). Se actualizó esta bitácora. No se sustituyeron bloques ni se cambió el flujo activo.
+- Pasaron 13 pruebas de historial, 12 del núcleo y 83 de referencia. Se ejecutó también la medición opcional de capacidad. TypeScript del proyecto y ESLint del módulo y sus pruebas pasaron. El entorno restringido volvió a impedir iniciar tsx y se repitieron las pruebas del núcleo fuera de esa restricción.
+- Solo se usó PostgreSQL en memoria. Pendientes la validación del esquema real y su capacidad, concurrencia entre conexiones, integración de la aprobación y descuento, conciliación, archivo y alertas. No se aplicó SQL en Supabase.
 
 ## Decisiones del usuario
 
@@ -48,4 +57,4 @@ Al cerrar cada fase registrar los archivos, bloques comentados, resultado de las
 
 El usuario envió un ticket a DaviPay y confirmó acceso a las llaves. Falta verificar los permisos de API directa, tokenización para el formulario propio, 3DS, Bre-B, el entorno de pruebas y las condiciones del plan. No registrar credenciales aquí.
 
-Antes de modificar el esquema, acordar cómo resolver intentos pendientes al editar o eliminar pedidos, cuánto tiempo guardar eventos y cómo conciliar cobros duplicados. Antes de retirar la integración anterior, acordar cómo cerrar operaciones históricas aún en tránsito. Estas decisiones no se han ejecutado.
+Antes de retirar la integración anterior, acordar cómo cerrar operaciones históricas aún en tránsito.

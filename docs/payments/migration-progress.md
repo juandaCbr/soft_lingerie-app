@@ -1,7 +1,7 @@
-<!-- Fases 0 a 10. Bitácora del motor, sus adaptadores y pruebas. Distinguir simulaciones de integraciones habilitadas. -->
+<!-- Fases 0 a 11. Bitácora del motor, adaptadores y vista React local. Distinguir simulaciones de integraciones habilitadas. -->
 # Migración de pagos de Soft Lingerie
 
-**Fase 10 aprobada con pruebas locales de confirmación y conciliación.** Bre-B sigue oculto hasta confirmar el contrato de venta no presente. El checkout sigue usando Wompi. Ver [auditoría inicial](README.md), [contratos del motor](architecture.md) e [historial](history.md).
+**Fase 11 aprobada como demostración local aislada.** Bre-B sigue oculto hasta confirmar el contrato de venta no presente. El checkout sigue usando Wompi. Ver [auditoría inicial](README.md), [contratos del motor](architecture.md) e [historial](history.md).
 
 ## Punto de partida
 
@@ -141,6 +141,21 @@ En `modules/payments/server/reconcile.ts`, `confirm` recibe avisos y `recover` p
 Pasaron las 10 pruebas de `tests/payments/reconcile.test.ts` con PGlite temporal y las 157 anteriores. TypeScript del proyecto y ESLint de pagos y sus pruebas pasaron. Se simularon escrituras intercaladas en una conexión. Falta probar concurrencia entre procesos. Sin sustituciones de código, rutas públicas, tareas programadas, cambios de ventas, cobros ni migraciones remotas.
 
 Antes de conectar Apify, confirmar con soporte el formato y la clave de firma por canal, los campos y estados de la consulta autenticada, y la búsqueda por factura cuando falta la referencia externa. Quedan pendientes el lector real, la persistencia remota, la entrega y programación de reintentos y la coordinación con la aprobación de fase 3. El simulador bloquea producción.
+
+La fase 10 se publicó con el commit `207758b`.
+
+## Fase 11 · Vista de checkout aislada
+
+El usuario eligió dos pasos con datos ficticios y pagos simulados. En `tests/payments/preview/`, `Checkout.tsx` usa las tarifas de envío y el núcleo de resultados. Permite alternar dos direcciones de ejemplo y simular tarjeta con 3DS, PSE con Nequi y DaviPlata. Las referencias se conservan solo en memoria. Recargar reinicia el ejemplo. No hay captura de datos reales, SDK, persistencia, llamadas al servidor ni cambios en /checkout. No se sustituyó código anterior.
+
+Desde la raíz, ejecutar `node tests/payments/preview/build.mjs` y abrir el HTML temporal cuya ruta imprime. El empaquetado usa esbuild, PostCSS y Tailwind instalados localmente. Para repetir las pruebas en Windows con Edge, instalar Playwright Core en el directorio temporal y ejecutar el verificador.
+
+```powershell
+npm install --prefix "$env:TEMP\soft-checkout-preview" --no-save --package-lock=false --ignore-scripts playwright-core
+node tests/payments/preview/check.mjs
+```
+
+Pasaron TypeScript, ESLint de la vista y seis recorridos sin conexión en Edge a 360 y 1366 px de ancho. Se comprobó el cambio de tarifa, aprobación, consulta tras espera, rechazo, reintento y salida sin confirmar. Los controles tienen etiquetas, foco al cambiar de pantalla y anuncios del total. Pendientes la revisión con lector de pantalla y dispositivos físicos, la integración con el historial y el retorno bancario real.
 
 ## Decisiones del usuario
 

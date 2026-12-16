@@ -1,3 +1,4 @@
+// Fase 3. Verifica eventos Wompi y permite reintentar el inventario sin crear un nuevo cobro.
 import { NextResponse } from 'next/server';
 import {
   procesarPedidoWompiAprobado,
@@ -42,6 +43,8 @@ export async function POST(request: Request) {
       if (!result.ok) {
         return NextResponse.json({ error: result.reason }, { status: result.reason === 'Pedido no encontrado' ? 404 : 500 });
       }
+      // El banco ya aprobó. Mantener los reintentos del webhook solo para recuperar inventario.
+      if (result.stockPendiente) return NextResponse.json({ stockPendiente: true }, { status: 503 });
     }
 
     return NextResponse.json({ received: true });

@@ -1,9 +1,17 @@
+// Fase 3. Valida envío y catálogo, guarda el pedido y firma la versión persistida con la clave de la tienda.
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
-import { allowPaymentRequest, checkoutProof, hasCheckoutProof, paymentClientIp, validPaymentOrigin, validPaymentReference } from '@/app/lib/payment-security';
+// LEGACY-WOMPI | FASE 03 | INICIO · Sesión propia en session.ts.
+// import { allowPaymentRequest, checkoutProof, hasCheckoutProof, paymentClientIp, validPaymentOrigin, validPaymentReference } from '@/app/lib/payment-security';
+// LEGACY-WOMPI | FASE 03 | FIN
+import { allowPaymentRequest, paymentClientIp, validPaymentOrigin, validPaymentReference } from '@/app/lib/payment-security';
+import { issueSession, readSession, sessionFields, sessionKey, sessionSeconds } from '@/modules/checkout/server/session';
 import { COLOMBIA_COMPLETA } from '@/app/lib/colombia';
-import { getCostoEnvioCheckout } from '@/app/lib/checkout-config';
+// LEGACY-WOMPI | FASE 03 | INICIO · Envío centralizado en quoteOrder.
+// import { getCostoEnvioCheckout } from '@/app/lib/checkout-config';
+// LEGACY-WOMPI | FASE 03 | FIN
+import { quoteOrder } from '@/modules/checkout/server/quote';
 import { normalizeNombreCliente, validarNombreCompleto } from '@/app/lib/utils';
 import { maintenancePurchaseGuard } from '@/app/lib/maintenance';
 
@@ -27,38 +35,55 @@ export async function POST(req: Request) {
         !COLOMBIA_COMPLETA[form.departamento]?.includes(form.ciudad)) {
       return NextResponse.json({ error: 'Revisa los datos de envío y los productos del carrito.' }, { status: 400 });
     }
-    if (reference && (!validPaymentReference(reference) || !hasCheckoutProof(req, reference))) {
-      return NextResponse.json({ error: 'No se pudo validar la sesión del pedido. Recarga el checkout.' }, { status: 403 });
+// LEGACY-WOMPI | FASE 03 | INICIO · Validación compartida en quoteOrder y session.ts. Pruebas en payment-flow.test.cjs.
+//     if (reference && (!validPaymentReference(reference) || !hasCheckoutProof(req, reference))) {
+//       return NextResponse.json({ error: 'No se pudo validar la sesión del pedido. Recarga el checkout.' }, { status: 403 });
+//     }
+//     const ref = reference || `SOFT-${Date.now()}-${randomUUID()}`;
+//     const proof = checkoutProof(ref); // Validar configuración antes de escribir.
+//     const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+//     const { data: productos, error } = await db.from('productos').select('*,producto_tallas(talla_id,stock_talla,tallas(id,nombre)),producto_colores(colores(nombre))')
+//       .in('id', lines.map(line => line?.id));
+//     if (error) throw error;
+//     const seen = new Set<string>();
+//     const detalle: Record<string, unknown>[] = [];
+//     let total = getCostoEnvioCheckout(form.ciudad);
+//     for (const line of lines) {
+//       const p = productos?.find(p => String(p.id) === String(line?.id));
+//       const qty = Number(line?.quantity);
+//       const tallaId = line?.talla_id;
+//       const talla = p?.producto_tallas?.find((t: { talla_id: unknown }) => String(t.talla_id) === String(tallaId));
+//       const tieneTallas = Boolean(p?.producto_tallas?.length);
+//       const stock = tieneTallas ? Number(talla?.stock_talla) : Number(p?.stock);
+//       const variant = `${p?.id}:${tallaId}`;
+//       if (!p || !p.activo || p.solo_catalogo || !Number.isFinite(Number(p.precio)) || Number(p.precio) <= 0 ||
+//           !Number.isSafeInteger(qty) || qty < 1 || qty > 100 || seen.has(variant) ||
+//           (tieneTallas ? !talla : tallaId != null) || !Number.isFinite(stock) || stock < qty || Number(line.precio) !== Number(p.precio)) {
+//         return NextResponse.json({ error: 'Un producto cambió de precio o no tiene stock suficiente. Actualiza el carrito.' }, { status: 409 });
+//       }
+//       seen.add(variant);
+//       total += Number(p.precio) * qty;
+//       detalle.push({ id: p.id, nombre: p.nombre, precio: Number(p.precio), quantity: qty,
+//         talla_id: tallaId ?? null, talla: talla?.tallas ?? null, color: p.producto_colores?.[0]?.colores ?? null,
+//         imagenes_locales: p.imagenes_locales, es_envio: false });
+//     }
+//     detalle.push({ nombre: 'ENVIO (INCLUIDO)', precio: getCostoEnvioCheckout(form.ciudad), quantity: 1, es_envio: true, metodo: 'INCLUIDO' });
+// LEGACY-WOMPI | FASE 03 | FIN
+    sessionKey(); // Fallar antes de escribir si falta la configuración privada.
+    const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+    if (reference) {
+      const verify = validPaymentReference(reference) && readSession(req, reference);
+      if (!verify) return NextResponse.json({ error: 'Sesión de compra inválida o vencida.' }, { status: 403 });
+      const { data: current, error } = await db.from('ventas_realizadas').select(sessionFields)
+        .eq('referencia_wompi', reference).eq('estado_pago', 'PENDIENTE').maybeSingle();
+      if (error || !current || !verify(current)) {
+        return NextResponse.json({ error: 'El pedido cambió. Recarga el checkout.' }, { status: 409 });
+      }
     }
     const ref = reference || `SOFT-${Date.now()}-${randomUUID()}`;
-    const proof = checkoutProof(ref); // Validar configuración antes de escribir.
-    const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
-    const { data: productos, error } = await db.from('productos').select('*,producto_tallas(talla_id,stock_talla,tallas(id,nombre)),producto_colores(colores(nombre))')
-      .in('id', lines.map(line => line?.id));
-    if (error) throw error;
-    const seen = new Set<string>();
-    const detalle: Record<string, unknown>[] = [];
-    let total = getCostoEnvioCheckout(form.ciudad);
-    for (const line of lines) {
-      const p = productos?.find(p => String(p.id) === String(line?.id));
-      const qty = Number(line?.quantity);
-      const tallaId = line?.talla_id;
-      const talla = p?.producto_tallas?.find((t: { talla_id: unknown }) => String(t.talla_id) === String(tallaId));
-      const tieneTallas = Boolean(p?.producto_tallas?.length);
-      const stock = tieneTallas ? Number(talla?.stock_talla) : Number(p?.stock);
-      const variant = `${p?.id}:${tallaId}`;
-      if (!p || !p.activo || p.solo_catalogo || !Number.isFinite(Number(p.precio)) || Number(p.precio) <= 0 ||
-          !Number.isSafeInteger(qty) || qty < 1 || qty > 100 || seen.has(variant) ||
-          (tieneTallas ? !talla : tallaId != null) || !Number.isFinite(stock) || stock < qty || Number(line.precio) !== Number(p.precio)) {
-        return NextResponse.json({ error: 'Un producto cambió de precio o no tiene stock suficiente. Actualiza el carrito.' }, { status: 409 });
-      }
-      seen.add(variant);
-      total += Number(p.precio) * qty;
-      detalle.push({ id: p.id, nombre: p.nombre, precio: Number(p.precio), quantity: qty,
-        talla_id: tallaId ?? null, talla: talla?.tallas ?? null, color: p.producto_colores?.[0]?.colores ?? null,
-        imagenes_locales: p.imagenes_locales, es_envio: false });
-    }
-    detalle.push({ nombre: 'ENVIO (INCLUIDO)', precio: getCostoEnvioCheckout(form.ciudad), quantity: 1, es_envio: true, metodo: 'INCLUIDO' });
+    const quote = await quoteOrder(db, lines, form.ciudad);
+    if (!quote) return NextResponse.json({ error: 'Revisa los precios y las existencias del carrito.' }, { status: 409 });
+    const { amount: { pesos: total }, detalle } = quote;
     const pedido = {
       nombre_cliente: normalizeNombreCliente(form.nombre), email_cliente: form.email.trim().toLowerCase(),
       telefono_cliente: form.telefono, documento_cliente: form.documento_cliente,
@@ -68,10 +93,18 @@ export async function POST(req: Request) {
     const query = reference
       ? db.from('ventas_realizadas').update(pedido).eq('referencia_wompi', reference).eq('estado_pago', 'PENDIENTE')
       : db.from('ventas_realizadas').insert(pedido);
-    const { data, error: saveError } = await query.select('id').single();
+// LEGACY-WOMPI | FASE 03 | INICIO · Firmar la venta persistida con caducidad comprobable.
+//     const { data, error: saveError } = await query.select('id').single();
+//     if (saveError || !data) throw saveError || new Error('Pedido no disponible');
+//     const response = NextResponse.json({ id: data.id, reference: ref, total });
+//     response.cookies.set(`soft_checkout_${ref}`, proof, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: 3600, path: '/api' });
+// LEGACY-WOMPI | FASE 03 | FIN
+    const { data, error: saveError } = await query.select(sessionFields).single();
     if (saveError || !data) throw saveError || new Error('Pedido no disponible');
     const response = NextResponse.json({ id: data.id, reference: ref, total });
-    response.cookies.set(`soft_checkout_${ref}`, proof, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: 3600, path: '/api' });
+    response.cookies.set(`soft_checkout_${ref}`, issueSession(ref, data), {
+      httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: sessionSeconds, path: '/api',
+    });
     return response;
   } catch (error) {
     console.error('No se pudo preparar el pedido', error instanceof Error ? error.message : 'Error de base de datos');

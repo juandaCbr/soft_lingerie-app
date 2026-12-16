@@ -1,10 +1,19 @@
+// Fase 3. Revalida la sesión, el catálogo y las tallas antes de solicitar un pago a Wompi.
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { getSiteUrl } from '@/app/lib/site-url';
-import { allowPaymentRequest, hasCheckoutProof, paymentClientIp, validPaymentOrigin, validPaymentReference } from '@/app/lib/payment-security';
+// LEGACY-WOMPI | FASE 03 | INICIO · Firma interna de la tienda.
+// import { allowPaymentRequest, hasCheckoutProof, paymentClientIp, validPaymentOrigin, validPaymentReference } from '@/app/lib/payment-security';
+// LEGACY-WOMPI | FASE 03 | FIN
+import { allowPaymentRequest, paymentClientIp, validPaymentOrigin, validPaymentReference } from '@/app/lib/payment-security';
+import { readSession, sessionFields } from '@/modules/checkout/server/session';
 import { normalizarDetalleCompra } from '@/app/lib/ventas-detalle-stock';
-import { getCostoEnvioCheckout } from '@/app/lib/checkout-config';
+// LEGACY-WOMPI | FASE 03 | INICIO · Cotización compartida.
+// import { getCostoEnvioCheckout } from '@/app/lib/checkout-config';
+// LEGACY-WOMPI | FASE 03 | FIN
+import { quoteOrder } from '@/modules/checkout/server/quote';
+import { toCentavos } from '@/modules/payments/core/money';
 import { maintenancePurchaseGuard } from '@/app/lib/maintenance';
 
 const supabaseAdmin = createClient(
@@ -26,7 +35,11 @@ export async function POST(req: Request) {
     if (!validPaymentReference(referencia) || !['NEQUI', 'CARD', 'CREDIT_CARD', 'DEBIT_CARD', 'PSE', 'BANCOLOMBIA'].includes(metodo)) {
       return NextResponse.json({ error: 'Solicitud de pago inválida' }, { status: 400 });
     }
-    if (!hasCheckoutProof(req, referencia)) {
+// LEGACY-WOMPI | FASE 03 | INICIO · Validar primero caducidad y después la versión guardada.
+//     if (!hasCheckoutProof(req, referencia)) {
+// LEGACY-WOMPI | FASE 03 | FIN
+    const verify = readSession(req, referencia);
+    if (!verify) {
       return NextResponse.json({ error: 'Tu sesión de compra venció. Vuelve a confirmar los datos de envío.' }, { status: 403 });
     }
     const nativePayment = !['PSE', 'BANCOLOMBIA'].includes(metodo);
@@ -42,36 +55,49 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Demasiados intentos para este pedido. Intenta más tarde.' }, { status: 429 });
     }
     const { data: pedido, error: pedidoError } = await supabaseAdmin.from('ventas_realizadas')
-      .select('estado_pago,monto_total,email_cliente,nombre_cliente,telefono_cliente,ciudad,detalle_compra')
+// LEGACY-WOMPI | FASE 03 | INICIO · Proyección común para la firma.
+//       .select('estado_pago,monto_total,email_cliente,nombre_cliente,telefono_cliente,ciudad,detalle_compra')
+// LEGACY-WOMPI | FASE 03 | FIN
+      .select(sessionFields)
       .eq('referencia_wompi', referencia).maybeSingle();
     if (pedidoError) throw new Error('No se pudo validar el pedido');
     if (!pedido || String(pedido.estado_pago).toUpperCase() !== 'PENDIENTE') {
       return NextResponse.json({ error: 'El pedido no existe o ya fue pagado.' }, { status: 409 });
     }
     // El cliente no decide el monto ni los datos del comprador que firmamos.
-    const { monto_total: monto, email_cliente: email, nombre_cliente: nombre, telefono_cliente: telefono, ciudad } = pedido;
+// LEGACY-WOMPI | FASE 03 | INICIO · Comprobar también cambios del mismo importe.
+//     const { monto_total: monto, email_cliente: email, nombre_cliente: nombre, telefono_cliente: telefono, ciudad } = pedido;
+// LEGACY-WOMPI | FASE 03 | FIN
+    if (!verify(pedido)) return NextResponse.json({ error: 'El pedido cambió. Vuelve a confirmar el envío.' }, { status: 409 });
+    const { email_cliente: email, nombre_cliente: nombre, telefono_cliente: telefono, ciudad } = pedido;
     const detalle = normalizarDetalleCompra(pedido.detalle_compra).filter(line => !line.es_envio);
     if (!detalle.length || !ciudad || !email || !nombre || !telefono) {
       return NextResponse.json({ error: 'El pedido está incompleto. Revisa los datos de envío.' }, { status: 400 });
     }
-    const { data: productos, error: productosError } = await supabaseAdmin.from('productos')
-      .select('*').in('id', detalle.map(line => line.id));
-    if (productosError) throw new Error('No se pudieron validar los precios');
-    let total = getCostoEnvioCheckout(ciudad);
-    for (const line of detalle) {
-      const producto = productos?.find(p => String(p.id) === String(line.id));
-      const quantity = Number(line.quantity);
-      if (!producto || !producto.activo || producto.solo_catalogo || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 100 || Number(line.precio) !== Number(producto.precio)) {
-        return NextResponse.json({ error: 'El catálogo cambió o el pedido no es válido. Actualiza tu carrito.' }, { status: 409 });
-      }
-      total += Number(producto.precio) * quantity;
+// LEGACY-WOMPI | FASE 03 | INICIO · quoteOrder revalida tallas y precios. Pruebas en payment-flow.test.cjs.
+//     const { data: productos, error: productosError } = await supabaseAdmin.from('productos')
+//       .select('*').in('id', detalle.map(line => line.id));
+//     if (productosError) throw new Error('No se pudieron validar los precios');
+//     let total = getCostoEnvioCheckout(ciudad);
+//     for (const line of detalle) {
+//       const producto = productos?.find(p => String(p.id) === String(line.id));
+//       const quantity = Number(line.quantity);
+//       if (!producto || !producto.activo || producto.solo_catalogo || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 100 || Number(line.precio) !== Number(producto.precio)) {
+//         return NextResponse.json({ error: 'El catálogo cambió o el pedido no es válido. Actualiza tu carrito.' }, { status: 409 });
+//       }
+//       total += Number(producto.precio) * quantity;
+//     }
+//     if (!Number.isFinite(total) || total <= 0 || Math.round(total * 100) !== Math.round(Number(monto) * 100)) {
+//       return NextResponse.json({ error: 'El total del pedido no coincide con el catálogo y el envío.' }, { status: 409 });
+//     }
+//
+//     const amountInCents = Math.round(monto * 100);
+// LEGACY-WOMPI | FASE 03 | FIN
+    const quote = await quoteOrder(supabaseAdmin, detalle, ciudad);
+    if (!quote || quote.amount.pesos !== Number(pedido.monto_total)) {
+      return NextResponse.json({ error: 'El precio o las existencias cambiaron. Actualiza el carrito.' }, { status: 409 });
     }
-    if (!Number.isFinite(total) || total <= 0 || Math.round(total * 100) !== Math.round(Number(monto) * 100)) {
-      return NextResponse.json({ error: 'El total del pedido no coincide con el catálogo y el envío.' }, { status: 409 });
-    }
-
-    const amountInCents = Math.round(monto * 100);
-
+    const amountInCents = toCentavos(quote.amount);
     // 2. Firma de integridad
     const integritySecret = process.env.WOMPI_INTEGRITY_SECRET;
     if (!integritySecret) {
@@ -148,8 +174,10 @@ export async function POST(req: Request) {
       };
     } else if (metodo === 'PSE' || metodo === 'BANCOLOMBIA') {
       // Solo PSE y Bancolombia usan el Checkout Web Hosted de Wompi
-      const amountInCents = Math.round(monto * 100);
-      
+// LEGACY-WOMPI | FASE 03 | INICIO · Usar los centavos exactos ya calculados.
+//       const amountInCents = Math.round(monto * 100);
+// LEGACY-WOMPI | FASE 03 | FIN
+
       // Asegurarnos de usar la llave pública correcta
       const publicKey = process.env.NEXT_PUBLIC_WOMPI_PUBLIC_KEY;
       

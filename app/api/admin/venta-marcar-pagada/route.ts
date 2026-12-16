@@ -1,3 +1,4 @@
+// Fase 3. Permite la gestión manual histórica y separa los pedidos del motor con intentos.
 import { createClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
@@ -89,6 +90,14 @@ export async function POST(request: Request) {
 
   // Transición atómica a APROBADO solo si era PENDIENTE.
   if (venta.estado_pago !== "APROBADO") {
+    // La columna solo existe después de la migración. Los pedidos anteriores conservan el flujo vigente.
+    if (venta.referencia_pedido != null) {
+      const { data: intentos, error } = await admin.from("transacciones_pago")
+        .select("id").eq("referencia_pedido", venta.referencia_pedido).limit(1);
+      if (error || !intentos || intentos.length) {
+        return NextResponse.json({ error: "No se pudo descartar un pago registrado. Revisa el historial." }, { status: 409 });
+      }
+    }
     const refActual = String(venta.referencia_wompi ?? "").trim();
     const sufijoAdmin = " [pago confirmado admin]";
     const updateRow: { estado_pago: string; referencia_wompi?: string } = { estado_pago: "APROBADO" };

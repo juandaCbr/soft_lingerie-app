@@ -1,3 +1,4 @@
+// Fase 3. Comprueba también la aprobación exclusiva del motor y la reversión en la misma base aislada.
 // Fase 2. Pruebas de persistencia en PostgreSQL temporal (PGlite), sin Supabase ni red.
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { test, before, after, beforeEach } = require('node:test');
@@ -161,6 +162,39 @@ test('la marca de descuento no puede volver a falso tras una aprobación', async
   await db.exec(approve);
   await db.exec("update ventas_realizadas set stock_descontado=true where referencia_pedido='pedido'");
   await assert.rejects(db.exec("update ventas_realizadas set stock_descontado=false where referencia_pedido='pedido'"), /inventario/);
+});
+
+test('fase 3 protege la aprobación manual y solo aplica el intento real verificado una vez', async () => {
+  const migration = folder => readFileSync(join(__dirname, '../../scripts/sql', folder, '2026-12-16-aprobacion-pagos.sql'), 'utf8');
+  await db.exec('reset role');
+  await db.exec(migration(''));
+  const apply = id => row('select aprobar_venta_pago($1) as result', [id]);
+  for (const role of ['anon','authenticated']) {
+    await db.exec('set role ' + role);
+    await assert.rejects(apply('a'), /permission denied/);
+  }
+  await db.exec('set role service_role');
+  await start();
+  await assert.rejects(apply('a'), /no apto/);
+  await event(1,'DECLINED','tx');
+  await assert.rejects(db.exec(approve), /manual/);
+  await start('b');
+  await event(1,'APPROVED','tx2',null,null,'b');
+  await assert.rejects(db.exec(approve), /manual/);
+  await assert.rejects(apply('a'), /no apto/);
+  const { result } = await apply('b');
+  assert.equal(result.primera,true);
+  assert.equal(result.descontado,false);
+  assert.equal((await apply('b')).result.primera,false);
+  await event(2,'APPROVED','tx3',null,'TRANSACTION','b');
+  await assert.rejects(apply('b'), /no apto/);
+  await start('c','otro',7500,'test');
+  await event(1,'APPROVED','tx4',null,null,'c');
+  await assert.rejects(apply('c'), /no apto/);
+  await db.exec('reset role');
+  await assert.rejects(db.exec(migration('rollback')), /Conservar/);
+  await db.exec('rollback; truncate eventos_pago,transacciones_pago; delete from ventas_realizadas where referencia_pedido is not null');
+  await db.exec(migration('rollback'));
 });
 
 // Muestra opcional de almacenamiento. Usa inserciones masivas sobre datos ficticios en memoria.

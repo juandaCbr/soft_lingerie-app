@@ -1,3 +1,4 @@
+// Fase 3. Confirma la venta verificada con Wompi y distingue la recuperación de inventario del cobro.
 import crypto from "crypto";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -156,7 +157,10 @@ export async function buscarVentaPorReferenciaWompi(
   return (byPrefix as Record<string, unknown>) ?? null;
 }
 
-export type ProcesarPedidoResult = { ok: true; duplicado?: boolean } | { ok: false; reason: string };
+// LEGACY-WOMPI | FASE 03 | INICIO · La confirmación distingue inventario pendiente.
+// export type ProcesarPedidoResult = { ok: true; duplicado?: boolean } | { ok: false; reason: string };
+// LEGACY-WOMPI | FASE 03 | FIN
+export type ProcesarPedidoResult = { ok: true; duplicado?: boolean; stockPendiente?: boolean } | { ok: false; reason: string };
 
 /**
  * Marca venta APROBADO, descuenta stock, notifica. Idempotente: solo el primer ganador descuenta.
@@ -275,10 +279,13 @@ export async function procesarPedidoWompiAprobado(
   }
 
   if (stockPendiente) {
-    return {
-      ok: false,
-      reason: "Pedido aprobado y notificado, pero el descuento de stock quedó pendiente (reintente)",
-    };
+    // LEGACY-WOMPI | FASE 03 | INICIO · payment-flow prueba la recuperación sin otro pago.
+    // return {
+    //   ok: false,
+    //   reason: "Pedido aprobado y notificado, pero el descuento de stock quedó pendiente (reintente)",
+    // };
+    // LEGACY-WOMPI | FASE 03 | FIN
+    return { ok: true, stockPendiente: true };
   }
 
   return { ok: true };

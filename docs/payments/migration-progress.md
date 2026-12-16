@@ -1,7 +1,7 @@
-<!-- Fases 0 a 2. Registro de avance y aprobaciones para retomar la migración sin confundir propuestas con cambios ejecutados. -->
+<!-- Fases 0 a 3. Registro de avance y aprobaciones para retomar la migración sin confundir propuestas con cambios ejecutados. -->
 # Migración de pagos de Soft Lingerie
 
-**Fase 2 preparada y probada localmente.** El checkout operativo sigue usando Wompi. Ver [auditoría inicial](README.md), [contratos del motor](architecture.md) e [historial](history.md). La fase 3 requiere completar el procedimiento de cierre y obtener autorización.
+**Fase 3 preparada en la rama de migración.** El checkout usa Wompi con sesión propia y catálogo revalidado. Ver [auditoría inicial](README.md), [contratos del motor](architecture.md) e [historial](history.md). La fase 4 requiere completar el procedimiento de cierre y obtener autorización.
 
 ## Punto de partida
 
@@ -24,6 +24,18 @@ La fase 1 se publicó en la rama de migración con el commit `938a3af`.
 - Se prepararon `scripts/sql/2026-12-15-historial-pagos.sql`, su reversión en `scripts/sql/rollback/`, `tests/payments/history.test.cjs` y [la guía de historial](history.md). Se actualizó esta bitácora. No se sustituyeron bloques ni se cambió el flujo activo.
 - Pasaron 13 pruebas de historial, 12 del núcleo y 83 de referencia. Se ejecutó también la medición opcional de capacidad. TypeScript del proyecto y ESLint del módulo y sus pruebas pasaron. El entorno restringido volvió a impedir iniciar tsx y se repitieron las pruebas del núcleo fuera de esa restricción.
 - Solo se usó PostgreSQL en memoria. Pendientes la validación del esquema real y su capacidad, concurrencia entre conexiones, integración de la aprobación y descuento, conciliación, archivo y alertas. No se aplicó SQL en Supabase.
+
+La fase 2 se publicó en la rama de migración con el commit `60ec2c5`.
+
+## Fase 3 · Pedidos, seguridad e inventario
+
+- Se autorizó cambiar el checkout actual, comprobar existencias sin reservas y mantener el pago aprobado si falla el inventario. Con historial nuevo se exige una aprobación real verificada sin conflictos. Se conserva la aprobación manual para pedidos sin intentos.
+- En `modules/checkout/server/`, `session.ts` firma durante una hora la proyección guardada del pedido y `quote.ts` centraliza precios, envío y existencias para `app/api/checkout/order` y `app/api/pagos`. Las funciones antiguas de `app/lib/payment-security.ts` y los bloques sustituidos se conservan con marcas de fase 03. Se actualizó `.env_example`. Antes de usar esta rama configurar `CHECKOUT_SESSION_SECRET` solo en servidor con 32 bytes aleatorios codificados en hexadecimal. Usar el mismo valor entre procesos. Las cookies anteriores requieren volver a iniciar el checkout.
+- En `app/lib/procesar-pedido-wompi-aprobado.ts` un fallo de descuento devuelve éxito con inventario pendiente. La confirmación del cliente reconoce la compra. `app/api/wompi/webhook` responde 503 en ese caso para permitir otro intento de procesamiento. El indicador persistente sigue siendo una venta aprobada sin stock descontado. No se añadió una alerta visual en esta fase.
+- `app/api/admin/venta-marcar-pagada` comprueba si hay intentos antes de aprobar. La migración `scripts/sql/2026-12-16-aprobacion-pagos.sql` se prepara para después del historial y requiere que su propietario sea distinto de service_role. Su reversión en `scripts/sql/rollback/` precede a la de fase 2. Solo se probó en memoria. `approval.ts` coordina la RPC nueva y el descuento existente. El adaptador futuro deberá verificar la evidencia antes de registrarla. Wompi sigue sin escribir en las tablas nuevas.
+- Las pruebas de rutas y recuperación están en `scripts/payment-flow.test.cjs` y las de permisos, aprobación y reversión en `tests/payments/history.test.cjs`. Pendientes pruebas en navegador y concurrencia real. La sesión detecta cambios al leer el pedido, sin mantener bloqueos durante la llamada externa. Al conectar el nuevo motor habrá que contrastar la versión bajo bloqueo al iniciar el intento.
+
+- Pasaron 102 pruebas de rutas, mantenimiento, imágenes e historial y 12 del núcleo. TypeScript del proyecto y ESLint de los archivos de código revisados pasaron. No se ejecutaron pagos reales ni se modificaron Supabase, VPS o el archivo privado de entorno.
 
 ## Decisiones del usuario
 

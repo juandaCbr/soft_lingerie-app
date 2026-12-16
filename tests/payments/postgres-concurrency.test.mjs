@@ -1,3 +1,5 @@
+// Fase 14.6. Arranca procesos Node aislados con esbuild y psql. Solo clúster temporal y simulación.
+import { build } from 'esbuild';
 // Fase 14. Verifica el borrado condicional frente a una aprobación en otra sesión del clúster temporal.
 /**
  * Fase 13. Prueba RPC en sesiones PostgreSQL 17 independientes sobre un clúster desechable.
@@ -205,6 +207,62 @@ test('PostgreSQL temporal: concurrencia, permisos y recuperación', async t => {
       await assert.rejects(query(rollback), /preservar/);
       assert.equal(await query("select count(*) from transacciones_pago where referencia_pedido='p5'"), '1');
     });
+    const worker = join(root, 'card.cjs');
+    await build({ entryPoints:['tests/payments/postgres-card-worker.mjs'], platform:'node',
+      bundle:true, outfile:worker, plugins:[{ name:'server-test', setup(builder) {
+        builder.onResolve({filter:/^server-only$/}, () => ({path:'server-only', namespace:'local'}));
+        builder.onLoad({filter:/.*/, namespace:'local'}, () => ({contents:''}));
+      } }] });
+    function launch(mode, ref) {
+      return new Promise((resolve, reject) => {
+        execFile(process.execPath,[worker, mode, ref], { ...options, env:{
+          SystemRoot:process.env.SystemRoot, PGPORT:port, PGPASSWORD:password, PGCLIENTENCODING:'UTF8',
+          NODE_ENV:'test', DAVIPAY_PAYMENT_MODE:'simulation', CHECKOUT_SESSION_SECRET:password,
+        } }, (error,out,err) => {
+          if (error) return reject(new Error(error.code === 42 ? 'Caída simulada' : err || error.message));
+          try { resolve(JSON.parse(out)); } catch (failure) { reject(failure); }
+        });
+      });
+    }
+    // Dejar existencias disponibles para detectar cualquier descuento indebido.
+    await query('update productos set stock=5; update producto_tallas set stock_talla=5');
+    for (const [i,mode] of ['parallel','timeout','crash','lost'].entries()) {
+      await t.test('14.6 reserva y recuperación en procesos distintos: '+mode, async () => {
+        const ref = 'SOFT-1796396400000-'+mode;
+        await query(`insert into ventas_realizadas(id,referencia_pedido,monto_total,detalle_compra)
+          values (${10+i},'${ref}',7500,'[{"id":1,"talla_id":1,"quantity":1}]')`);
+        const check = `select estado,coalesce(motivo_pendiente,'-'),version from transacciones_pago
+          where referencia_pedido='${ref}'`;
+        if (mode === 'parallel') {
+          const [a,b] = await Promise.all([launch(mode,ref), launch(mode,ref)]);
+          assert.equal(a.sends+b.sends,1);
+          assert.equal(a.result.attemptReference,b.result.attemptReference);
+          assert.equal(await query(check),'PENDING|PROCESSING|2');
+        } else if (mode === 'timeout') {
+          assert.equal((await launch(mode,ref)).sends,1);
+          assert.equal(await query(check),'PENDING|VERIFICATION_REQUIRED|2');
+        } else {
+          if (mode === 'crash') await assert.rejects(launch(mode,ref), /Caída simulada/);
+          else assert.deepEqual(await launch(mode,ref),{result:'UNKNOWN',sends:0});
+          assert.equal(await query(check),'CREATED|-|1');
+        }
+        assert.equal((await launch('retry',ref)).sends,0);
+        if (mode === 'lost') {
+          // La reserva se confirmó pero no hubo envío. Nunca inventar una aprobación.
+          assert.deepEqual(await launch('recover','unknown'),{result:['RETRY'],sends:0});
+          assert.equal(await query(check),'CREATED|-|1');
+          assert.equal((await launch('retry',ref)).sends,0);
+        } else {
+          assert.deepEqual(await launch('recover',String(910+i)),{result:['RECORDED'],sends:0});
+          assert.deepEqual(await launch('recover','999'),{result:[],sends:0});
+          assert.equal(await query(check),'APPROVED|-|'+(i<2 ? 3 : 2));
+          await assert.rejects(launch('retry',ref), /Reserva sin confirmar/);
+        }
+        assert.equal(await query(`select count(*),bool_or(stock_descontado),min(estado_pago)
+          from ventas_realizadas where referencia_pedido='${ref}'`),'1|f|PENDIENTE');
+        assert.equal(await query('select stock,stock_talla from productos,producto_tallas'),'5|5');
+      });
+    }
   } finally {
     if (starting) ctl('stop', '-m', 'fast');
     // Solo retirar el directorio único de esta ejecución una vez detenido el servidor.

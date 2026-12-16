@@ -1,7 +1,6 @@
 ﻿/**
- * Fase 14.5. Inicio local de tarjeta con sesión firmada, pedido del servidor y creador simulado.
- * Una instancia compartida por escenario. Sin rutas, BD ni HTTP. En producción se requiere
- * iniciar_intento_pago_verificado en lugar del bloqueo en memoria, que no abarca otros procesos.
+ * Fase 14.6. Inicio simulado con sesión firmada, creador local y reserva en memoria o PostgreSQL.
+ * Sin HTTP. Solo una reserva confirmada permite llamar al creador. Nunca reintentar un envío.
  */
 import 'server-only';
 import { randomUUID } from 'node:crypto';
@@ -17,6 +16,12 @@ import { pendingVerification, type PaymentOutcome } from '../core/outcome';
 
 type Order = Readonly<Record<string, unknown> & { referencia_pedido: string; monto_total: number }>;
 type Result = { attemptReference: string; outcome: PaymentOutcome };
+
+export interface LocalCardHistory {
+  order(reference: string): Promise<Order | null>;
+  reserve(current: CurrentAttempt, version: Record<string, unknown>): Promise<string>;
+  record(reference: string, outcome: PaymentOutcome, transactionId: string | null): Promise<boolean>;
+}
 
 function validInput(value: unknown): value is CardSubmission {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -41,7 +46,7 @@ function normalize(current: CurrentAttempt, observation: PaymentObservation): Pa
 
 export function localCardProcessor(
   merchantId: string,
-  orders: ReadonlyMap<string, Order>,
+  orders: ReadonlyMap<string, Order> | LocalCardHistory,
   creator: Pick<PaymentCreator<{ token: string }>, 'createPayment'>,
 ) {
   assertSimulation();
@@ -53,24 +58,48 @@ export function localCardProcessor(
     if (!validInput(input)) throw new Error('Solicitud de tarjeta inválida.');
     const { orderReference, token } = input;
     const verify = readSession(req, orderReference);
-    const order = orders.get(orderReference);
+    if (!verify) throw new Error('Pedido no autorizado.');
+    const order = 'order' in orders ? await orders.order(orderReference) : orders.get(orderReference);
     if (!order || order.referencia_pedido !== orderReference || order.estado_pago !== 'PENDIENTE' ||
         order.id == null || !sessionFields.split(',').every(field => Object.hasOwn(order, field) &&
           order[field] !== undefined) || !verify?.(order)) throw new Error('Pedido no autorizado.');
 
-    // Lectura, comprobación y reserva síncronas. Incluso tras un error solo se consulta el intento.
+    // La rama en memoria conserva la simulación de 14.5 sin esperas entre lectura y reserva.
     const amount = cop(order.monto_total);
     const existing = reserved.get(orderReference);
     if (existing) return { attemptReference: existing, outcome: pendingVerification };
     const attemptReference = randomUUID();
     const current: CurrentAttempt = { provider: 'davipay', environment: 'test', merchantId,
       method: 'CARD', orderReference, amount, attemptReference, status: 'CREATED' };
-    reserved.set(orderReference, attemptReference);
-    try {
-      const observation = await creator.createPayment(structuredClone(current), { token });
-      return { attemptReference, outcome: normalize(current, observation) };
-    } catch {
-      return { attemptReference, outcome: pendingVerification };
+    if ('reserve' in orders) {
+      const version = Object.fromEntries(sessionFields.split(',').map(field => [field, order[field]]));
+      const reference = await orders.reserve(current, version);
+      if (reference !== attemptReference) return { attemptReference: reference, outcome: pendingVerification };
+    } else {
+      reserved.set(orderReference, attemptReference);
     }
+    let outcome: PaymentOutcome = pendingVerification;
+    let external: string | null = null;
+    try {
+      assertSimulation();
+      const observation = await creator.createPayment(structuredClone(current), { token });
+      // LEGACY-WOMPI | FASE 14.6 | INICIO · Registrar antes de devolver el resultado.
+      // return { attemptReference, outcome: normalize(current, observation) };
+      // LEGACY-WOMPI | FASE 14.6 | FIN
+      outcome = normalize(current, observation);
+      if (outcome !== pendingVerification) external = observation.transactionId ?? null;
+    } catch {
+      // La pérdida de respuesta también se registra para recuperar por referencia.
+      outcome = pendingVerification;
+    }
+    if ('record' in orders) {
+      try {
+        if (!await orders.record(attemptReference, outcome, external)) outcome = pendingVerification;
+      } catch {
+        // La reserva durable permanece consultable incluso si se perdió la escritura del evento.
+        outcome = pendingVerification;
+      }
+    }
+    return { attemptReference, outcome };
   };
 }

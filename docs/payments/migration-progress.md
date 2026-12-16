@@ -1,7 +1,7 @@
-<!-- Fases 0 a 6. Registro de avance y aprobaciones para retomar la migración sin confundir propuestas con cambios ejecutados. -->
+<!-- Fases 0 a 7. Registro de avance y aprobaciones para retomar la migración sin confundir propuestas con cambios ejecutados. -->
 # Migración de pagos de Soft Lingerie
 
-**Fase 5 cerrada con verificaciones pendientes.** Se verificaron la autenticación y las consultas de catálogos. Falta confirmar los permisos de procesamiento directo del comercio y cómo operar en modo de pruebas. El checkout sigue usando Wompi. Ver [auditoría inicial](README.md), [contratos del motor](architecture.md) e [historial](history.md).
+**Fase 7 simulada localmente.** Se verificaron la autenticación y las consultas de catálogos. Falta confirmar los permisos de procesamiento directo del comercio y cómo operar en modo de pruebas. El checkout sigue usando Wompi. Ver [auditoría inicial](README.md), [contratos del motor](architecture.md) e [historial](history.md).
 
 ## Punto de partida
 
@@ -90,6 +90,16 @@ Se autorizó preparar y probar el adaptador sin activar el botón. En `modules/p
 `pse.ts` implementa la creación simulada según la ficha Transacción PSE de [Apify](https://api.epayco.co/). Revalida el banco y acepta únicamente intentos de prueba. Exige redirección HTTPS de origen autorizado, importe, moneda y factura coincidentes. Una respuesta incierta exige verificación. No hay transporte de cobro conectado ni cambios en la tienda. No se retiró código anterior.
 
 Pasaron 140 pruebas, incluidas cinco de `tests/payments/pse.test.ts`, TypeScript y ESLint del módulo y sus pruebas. Antes de activar se deben confirmar permisos, testMode, orígenes bancarios, identificadores externos, formato real de respuesta y conciliación. La interfaz deberá recoger nombre y apellido separados y tipo documental sin inferirlos. No se probó una transacción bancaria.
+
+La fase 6 se publicó con el commit `7ba178a`.
+
+## Fase 7 · DaviPlata
+
+Se autorizó simular la creación y confirmación OTP sin modificar la tienda. El adaptador `modules/payments/adapters/davipay/daviplata.ts` usa callbacks locales y una instancia por intento. La sesión permanece en memoria hasta confirmar o cerrar la instancia. El código se pasa una sola vez al simulador y no forma parte de la respuesta ni del historial. No hay llamadas de pago ni código anterior sustituido.
+
+En la [colección oficial](https://api.epayco.co/), la confirmación exige idSessionToken pero el ejemplo de creación lo devuelve nulo. Sin sesión válida se solicita verificación. Incluso una confirmación positiva requiere contrastar la transacción antes de aprobar la venta. Pendientes confirmar con el proveedor la sesión real, su vencimiento, el tratamiento de errores y las reglas de reintento. El control en memoria no sustituye la coordinación entre procesos.
+
+Pasaron las siete pruebas nuevas de `tests/payments/daviplata.test.ts`, las 140 anteriores, TypeScript del proyecto y ESLint de pagos y sus pruebas.
 
 ## Decisiones del usuario
 

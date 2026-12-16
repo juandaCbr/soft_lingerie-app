@@ -1,7 +1,7 @@
-<!-- Fases 0 a 9. Bitácora del motor y sus adaptadores. Distinguir los catálogos de Apify de los permisos de procesamiento. -->
+<!-- Fases 0 a 10. Bitácora del motor, sus adaptadores y pruebas. Distinguir simulaciones de integraciones habilitadas. -->
 # Migración de pagos de Soft Lingerie
 
-**Fase 9 aprobada con alcance documental.** Bre-B sigue oculto hasta confirmar el contrato de venta no presente. El checkout sigue usando Wompi. Ver [auditoría inicial](README.md), [contratos del motor](architecture.md) e [historial](history.md).
+**Fase 10 aprobada con pruebas locales de confirmación y conciliación.** Bre-B sigue oculto hasta confirmar el contrato de venta no presente. El checkout sigue usando Wompi. Ver [auditoría inicial](README.md), [contratos del motor](architecture.md) e [historial](history.md).
 
 ## Punto de partida
 
@@ -129,6 +129,18 @@ El estado observado no acredita permiso para iniciar pagos directos. La colecci�
 El usuario decidió mantener Bre-B oculto. Antes de implementarlo, solicitar a soporte confirmación del canal permitido para el checkout propio, permisos y entorno de prueba, creación con referencia única e importe COP, acción del comprador, vencimiento, consulta de estado, firma de notificaciones y reglas de reintento. No asumir que se requiere QR.
 
 Solo se actualizó esta bitácora. Sin adaptador, simulación, cambios en la interfaz, bloques sustituidos ni operaciones de pago.
+
+La fase 9 se publicó con el commit `269bae1`.
+
+## Fase 10 · Confirmación y conciliación local
+
+El usuario autorizó firma local, consultas simuladas e historial en memoria. En `modules/payments/adapters/davipay/confirmation.ts` se ensayó la [firma de Smart Checkout](https://docs.davipay.com/docs/checkout-respuesta-y-confirmacion) con formularios POST sintéticos y comparación en tiempo constante. Conservar el texto del importe para firmar. La factura y el estado quedan fuera de la firma. Se usa `x_ref_payco` para consultar y se contrasta la factura con la evidencia independiente antes de registrar un aviso.
+
+En `modules/payments/server/reconcile.ts`, `confirm` recibe avisos y `recover` permite consultar un intento sin navegador. El lector simulado entrega observaciones normalizadas. Solo se pasan campos depurados a `registrar_evento_pago`. Si la versión cambia, se repiten ambas lecturas hasta completar tres rondas. Ante incertidumbre, `RETRY` requiere otra consulta del mismo intento. `RECORDED` indica que la RPC respondió, incluso si deduplicó o detectó un conflicto. No autoriza efectos comerciales.
+
+Pasaron las 10 pruebas de `tests/payments/reconcile.test.ts` con PGlite temporal y las 157 anteriores. TypeScript del proyecto y ESLint de pagos y sus pruebas pasaron. Se simularon escrituras intercaladas en una conexión. Falta probar concurrencia entre procesos. Sin sustituciones de código, rutas públicas, tareas programadas, cambios de ventas, cobros ni migraciones remotas.
+
+Antes de conectar Apify, confirmar con soporte el formato y la clave de firma por canal, los campos y estados de la consulta autenticada, y la búsqueda por factura cuando falta la referencia externa. Quedan pendientes el lector real, la persistencia remota, la entrega y programación de reintentos y la coordinación con la aprobación de fase 3. El simulador bloquea producción.
 
 ## Decisiones del usuario
 

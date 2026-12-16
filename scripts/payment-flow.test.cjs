@@ -1,3 +1,4 @@
+// Fase 14.5. Prueba tarjeta con sesión real del servidor y adaptador local del arnés. Sin red ni credenciales reales.
 // Fase 14. Simula la eliminación administrativa concurrente con dobles de sesión y Supabase sin red.
 // Fase 3. Pruebas aisladas de sesión, inventario y rutas de pago con Supabase y proveedor simulados.
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -400,4 +401,85 @@ test('mantenimiento no bloquea la confirmación de pagos ya aprobados', async ()
   const response = await h.load('app/api/wompi/confirm/route.ts').POST(request({ transactionId: 'tx-1', reference: ref }));
   assert.equal(response.status, 200);
   assert.equal((await response.json()).ok, true);
+});
+
+
+// La proyección se firma completa, incluidos los campos nulos, como en el inicio verificado.
+function localCard(reply, changes = {}, mode = 'simulation') {
+  const { load, state } = harness({ env: { NODE_ENV: 'test', DAVIPAY_PAYMENT_MODE: mode } });
+  const { localCardProcessor } = load('modules/payments/server/local-card.ts');
+  const row = { ...order, id: 1, referencia_pedido: ref, documento_cliente: null, direccion_envio: null, ...changes };
+  const cookie = 'soft_checkout_' + ref + '=' + sessions.issueSession(ref, row);
+  const orders = new Map([[ref, row]]);
+  const input = { orderReference: ref, token: 'sim_result' };
+  let count = 0;
+  const submit = localCardProcessor('tienda', orders, {
+    async createPayment(attempt, data) {
+      count++;
+      assert.deepEqual(data, { token: input.token });
+      assert.deepEqual(attempt.amount, { currency: 'COP', pesos: 41000 });
+      assert.equal(attempt.method, 'CARD');
+      assert.equal(attempt.environment, 'test');
+      return reply({ ...attempt, transactionId: '123', outcome: { status: 'APPROVED' } });
+    },
+  });
+  return { state, row, input, count: () => count, send: (body = input, proof = cookie) =>
+    submit(request({}, { cookie: proof }), body) };
+}
+
+for (const outcome of [{status:'APPROVED'}, {status:'DECLINED'}, {status:'PENDING', reason:'PROCESSING'}]) {
+  test('14.5 normaliza sin efectos comerciales ' + outcome.status, async () => {
+    const fixture = localCard(value => ({ ...value, outcome: { ...outcome, private: 'sim_result' } }));
+    const result = await fixture.send();
+    assert.deepEqual(result.outcome, outcome);
+    assert.doesNotMatch(JSON.stringify(result), /sim_result/);
+    for (const key of ['calls','writes','logs','rpcs']) assert.deepEqual(fixture.state[key], []);
+  });
+}
+
+test('14.5 bloquea datos ajenos al contrato y sesiones inválidas antes de enviar', async () => {
+  assert.throws(() => localCard(null, {}, 'disabled'), /deshabilitada/);
+  const f = localCard();
+  for (const extra of [{token:'4242424242424242'}, {token:''}, {amount:1}, {cvc:'123'},
+    {orderReference:'otra'}, {orderReference:ref+'2'}]) await assert.rejects(f.send({...f.input,...extra}));
+  await assert.rejects(f.send(f.input, ''));
+  f.row.detalle_compra = [{ ...line, id: 99 }];
+  await assert.rejects(f.send());
+  assert.equal(f.count(), 0);
+  for (const changes of [{monto_total:0}, {monto_total:1.5}, {estado_pago:'APROBADO'},
+    {referencia_pedido:'otro'}, {direccion_envio:undefined}]) {
+    const invalid = localCard(null, changes);
+    await assert.rejects(invalid.send());
+    assert.equal(invalid.count(), 0);
+  }
+});
+
+test('14.5 dos envíos concurrentes con tokens distintos reservan un solo intento', async () => {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const f = localCard(async value => { await gate; return value; });
+  const first = f.send();
+  const duplicate = await f.send({...f.input, token:'sim_otro'});
+  release();
+  const result = await first;
+  assert.equal(result.outcome.status, 'APPROVED');
+  assert.equal(duplicate.attemptReference, result.attemptReference);
+  assert.equal(duplicate.outcome.reason, 'VERIFICATION_REQUIRED');
+  assert.equal(f.count(), 1);
+});
+
+test('14.5 comunicación perdida o evidencia incompatible requiere consulta sin reenvío', async () => {
+  for (const change of [null, {merchantId:'otro'}, {environment:'live'}, {provider:'otro'},
+    {amount:{currency:'COP',pesos:1}}, {amount:{currency:'USD',pesos:41000}},
+    {attemptReference:'otro'}, {transactionId:undefined}, {outcome:null}]) {
+    const f = localCard(value => {
+      if (!change) throw Error('detalle privado sim_result');
+      return {...value,...change};
+    });
+    const result = await f.send();
+    assert.deepEqual(result.outcome, {status:'PENDING',reason:'VERIFICATION_REQUIRED'});
+    assert.deepEqual(await f.send(), result);
+    assert.equal(f.count(), 1);
+    assert.deepEqual(f.state.logs, []);
+  }
 });

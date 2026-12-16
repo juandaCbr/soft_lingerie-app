@@ -1,9 +1,9 @@
-<!-- Fase 14.4. Resumen de la migración y pruebas locales. Depende de Git y la guía de DaviPay. No habilitar cobros. -->
+<!-- Fase 14.5. Resumen de la migración y pruebas locales. Depende de Git y la guía de DaviPay. No habilitar cobros. -->
 # Soft Lingerie · Wompi a DaviPay
 
-**Estado al 16 de diciembre de 2026.** Rama `feature/migracion-pagos-davipay`. Fases 0–14.3 publicadas hasta `91938ee`. La fase 14 fue auditoría, sin retirar Wompi. Fase 14.4 de validación y privacidad local implementada, pendiente de autorización para commit y push. Revisar `git status -sb` y `git log -1 --oneline`. Incluir archivos nuevos, nunca el .env privado.
+**Estado al 16 de diciembre de 2026.** Rama `feature/migracion-pagos-davipay`. Fases 0–14.4 publicadas hasta `8efce58`. La fase 14 fue auditoría, sin retirar Wompi. Fase 14.5 de procesamiento simulado de tarjeta implementada, pendiente de autorización para commit y push. Revisar `git status -sb` y `git log -1 --oneline`. Incluir archivos nuevos, nunca el .env privado.
 
-**Siguiente decisión.** Esperar autorización para publicar 14.4. Verificar coincidencia local/remota antes de solicitar la siguiente fase. El despliegue (15) sigue bloqueado. No activar pagos, cambiar el dashboard, aplicar SQL remoto ni intervenir en producción. Solo consultas de lectura autorizadas. Una fase por vez, consultar decisiones clave y conservar código anterior según AGENTS.md.
+**Siguiente decisión.** Esperar autorización para publicar 14.5. Verificar coincidencia local/remota antes de solicitar la siguiente fase. El despliegue (15) sigue bloqueado. No activar pagos, cambiar el dashboard, aplicar SQL remoto ni intervenir en producción. Solo consultas de lectura autorizadas. Una fase por vez, consultar decisiones clave y conservar código anterior según AGENTS.md.
 
 ## Seguridad y soporte
 
@@ -18,6 +18,8 @@ La tienda sigue con Wompi. DaviPay tiene autenticación y lecturas reales. Tarje
 14.3 conecta el formulario de 14.2 a ePayco.js y jQuery mediante LocalCardTokenization solo en localhost, fuera de producción y con llave pública explícita. Las rutas /preview/ existen solo en la prueba. Sin conexión al checkout ni a Apify. El SDK acepta el formulario nativo y requiere $.ajax. Guarda la llave pública y un identificador en el navegador. Antes de usar datos reales, validar con soporte la llave publicable y el manejo de errores. La copia revisada asigna "created" al estado de respuesta en lugar de compararlo. Nunca interpretar un token como aprobación.
 
 14.4 verifica Luhn, vencimiento según el calendario del navegador y CVC de 3 o 4 dígitos. Los errores locales permiten corregir los campos. Tras la lectura síncrona del SDK se limpia el formulario. Se rechazan respuestas incompletas y tardías. Las pruebas buscan marcadores ficticios en consola, localStorage, sessionStorage y cookies visibles. No certifican el comportamiento del proveedor en red. Sigue pendiente la respuesta de soporte sobre el estado del SDK y el cobro único con token.
+
+14.5 añade CardSubmission (orderReference y token sintético sim_*) y server/local-card.ts. Solo simulación explícita con pedidos en memoria, sesión firmada y monto COP del pedido. Una reserva por pedido e instancia, incluso tras rechazo o pérdida de respuesta. Duplicados devuelven el mismo intento para verificar. Sin ruta HTTP, conexión al formulario, persistencia, cobros ni efectos comerciales. Antes de integrar, usar iniciar_intento_pago_verificado bajo bloqueo y conciliar. No inferir parámetros de Apify. Pasaron 77 pruebas TypeScript y 114 de scripts, historial y admin (incluyen las 39 del flujo), tsc y ESLint de pagos y del flujo.
 
 Pruebas locales de 14.4: 77 pruebas TypeScript de pagos, tsc, ESLint de pagos y scripts card-check.mjs y sdk-check.mjs en tests/payments/preview (Edge sin red y Playwright Core temporal). Para repetir sdk-check.mjs guardar [jQuery](https://code.jquery.com/jquery-3.7.1.min.js) y [ePayco.js](https://checkout.epayco.co/epayco.min.js) como jquery-3.7.1.min.js y epayco-14-3.min.js en %TEMP%/soft-checkout-preview. Integridad fijada en el componente. Revisar cambios antes de actualizar huellas. Las dos respuestas HTTP son simuladas. No repetir suites para cambios solo documentales.
 

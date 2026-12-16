@@ -1,0 +1,207 @@
+/**
+ * Fase 13. Prueba RPC en sesiones PostgreSQL 17 independientes sobre un clúster desechable.
+ * Solo Windows, localhost y datos sintéticos. No heredar PGHOST, PGDATA ni credenciales externas.
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdtempSync, writeFileSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { createServer } from 'node:net';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const bin = name => join('C:/Program Files/PostgreSQL/17/bin', name + '.exe');
+const host = '127.0.0.1';
+async function freePort() {
+  const socket = createServer();
+  await new Promise((resolve, reject) => socket.once('error', reject).listen(0, host, resolve));
+  const port = socket.address().port;
+  await new Promise(resolve => socket.close(resolve));
+  return String(port);
+}
+
+test('PostgreSQL temporal: concurrencia, permisos y recuperación', async t => {
+  const port = await freePort();
+  const base = realpathSync(tmpdir());
+  const root = mkdtempSync(join(base, 'soft-pg13-'));
+  const data = join(root, 'data');
+  const password = randomBytes(32).toString('hex');
+  const secret = join(root, 'init.pw');
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^PG/i.test(k)));
+  const options = { env, windowsHide: true, encoding: 'utf8', timeout: 30000 };
+  // En Windows el servidor hereda las tuberías de pg_ctl. Su registro ya va a un archivo propio.
+  const ctl = (...args) => execFileSync(bin('pg_ctl'), ['-D', data, '-w', '-t', '20', ...args],
+    { ...options, stdio: 'ignore' });
+  function query(sql, name = 'observer') {
+    return new Promise((resolve, reject) => {
+      const child = execFile(bin('psql'), ['-XqAt', '-v', 'ON_ERROR_STOP=1', '-h', host, '-p', port,
+        '-U', 'phase13', '-d', 'postgres', '-f', '-'], { ...options,
+        env: { ...env, PGAPPNAME: name, PGPASSWORD: password, PGCLIENTENCODING: 'UTF8' } },
+      (error, stdout, stderr) => error ? reject(new Error(stderr || 'Falló psql')) : resolve(stdout.trim()));
+      child.stdin.on('error', () => {});
+      child.stdin.end(sql + '\n');
+    });
+  }
+  // Mantener abierta la primera transacción hasta observar el bloqueo real de la segunda.
+  async function race(first, second) {
+    const lock = execFile(bin('psql'), ['-XqAt', '-v', 'ON_ERROR_STOP=1', '-h', host, '-p', port,
+      '-U', 'phase13', '-d', 'postgres', '-f', '-'], { ...options,
+      env: { ...env, PGPASSWORD: password, PGAPPNAME: 'holder', PGCLIENTENCODING: 'UTF8' } });
+    let output = '';
+    lock.stdout.on('data', chunk => { output += chunk; });
+    lock.stderr.on('data', chunk => { output += chunk; });
+    const done = new Promise(resolve => lock.on('close', resolve));
+    lock.stdin.write('begin; set role service_role; ' + first + ';\n');
+    async function waitFor(condition) {
+      for (let i = 0; i < 40; i++) {
+        if (await query('select exists(select from pg_stat_activity where ' + condition + ')') === 't') return;
+        await delay(50);
+      }
+      assert.fail('No se observó el bloqueo esperado: ' + output);
+    }
+    let result;
+    try {
+      await waitFor("application_name='holder' and state='idle in transaction'");
+      result = query('set role service_role; ' + second, 'waiter').catch(error => error);
+      await waitFor("application_name='waiter' and cardinality(pg_blocking_pids(pid))>0");
+    } finally {
+      lock.stdin.end('commit;\n');
+      assert.equal(await done, 0, output);
+    }
+    return [output.trim(), await result];
+  }
+
+  let starting = false;
+  try {
+    writeFileSync(secret, password + '\n', { flag: 'wx' });
+    execFileSync(bin('initdb'), ['-D', data, '-U', 'phase13', '-A', 'scram-sha-256',
+      '--pwfile=' + secret, '--no-locale', '-E', 'UTF8'], options);
+    writeFileSync(secret, '');
+    starting = true;
+    ctl('start', '-l', join(root, 'server.log'), '-o', '-h ' + host + ' -p ' + port);
+    await query(`create role anon; create role authenticated; create role service_role bypassrls;
+      create table productos(id integer primary key, stock integer);
+      create table producto_tallas(producto_id integer, talla_id integer, stock_talla integer, primary key(producto_id,talla_id));
+      create table ventas_realizadas(id integer primary key, monto_total numeric, estado_pago text default 'PENDIENTE',
+        stock_descontado boolean default false, detalle_compra jsonb);
+      grant select,update on ventas_realizadas to service_role;`);
+    for (const file of ['fixtures/descontar-stock-pedido-original.sql','sql/2026-12-04-stock-venta-atomico.sql',
+      'sql/2026-12-15-historial-pagos.sql','sql/2026-12-16-aprobacion-pagos.sql']) {
+      await query(readFileSync(join('scripts', file), 'utf8'));
+    }
+    const migration = readFileSync('scripts/sql/2026-12-16-inicio-pago-verificado.sql', 'utf8');
+    const rollback = readFileSync('scripts/sql/rollback/2026-12-16-inicio-pago-verificado.sql', 'utf8');
+    await query(`alter table ventas_realizadas add column email_cliente text, add column nombre_cliente text,
+      add column telefono_cliente text, add column documento_cliente text, add column direccion_envio text,
+      add column ciudad text default 'Valledupar';`);
+    await t.test('la reversión sin uso restablece el permiso anterior', async () => {
+      await query(migration);
+      await query(rollback);
+      assert.equal(await query("select has_function_privilege('service_role','iniciar_intento_pago(text,text,text,text,text,text,numeric)','execute')"), 't');
+    });
+    await query(`insert into productos values (1,3); insert into producto_tallas values (1,1,3);
+      insert into ventas_realizadas(id,referencia_pedido,monto_total,detalle_compra)
+      select i,'p'||i,7500,'[{"id":1,"talla_id":1,"quantity":2}]'::jsonb from generate_series(1,5) i;`);
+    // 'live' es una etiqueta sintética para probar la RPC de aprobación en la base aislada.
+    const start = (n,id) => "select iniciar_intento_pago('p"+n+"','"+id+"','demo','demo','live','PSE',7500)";
+    const event = id => "select registrar_evento_pago('"+id+"',1,'APPROVED','tx-"+id+"',null,null)";
+    const approve = "select aprobar_venta_pago('a')->>'primera'";
+    const stock = "select descontar_stock_venta('1')->>'duplicado'";
+    const snapshot = "select stock,stock_talla,estado_pago,stock_descontado from productos,producto_tallas,ventas_realizadas v where v.id=1";
+    await t.test('solo el servidor puede iniciar y aprobar', async () => {
+      for (const role of ['anon','authenticated']) for (const sql of [start(1,'x'),approve,stock]) {
+        await assert.rejects(query('set role '+role+'; '+sql), /permission denied/);
+      }
+    });
+    await t.test('dos inicios concurrentes dejan un solo intento', async () => {
+      const [, second] = await race(start(1,'a'), start(1,'b'));
+      assert.match(second.message, /otro intento/);
+      assert.equal(await query('select count(*) from transacciones_pago'), '1');
+    });
+    await t.test('dos avisos con igual versión no duplican el evento', async () => {
+      const [, second] = await race(event('a'), event('a'));
+      assert.match(second.message, /desactualizada/);
+      assert.equal(await query('select count(*) from eventos_pago'), '2');
+    });
+    await t.test('solo una sesión realiza la primera aprobación', async () => {
+      assert.deepEqual(await race(approve, approve), ['true','false']);
+      assert.equal(await query(snapshot), '3|3|APROBADO|f');
+    });
+    await t.test('dos recuperaciones descuentan una sola vez', async () => {
+      const [, second] = await race(stock, stock);
+      assert.equal(second, 'true');
+      assert.equal(await query(snapshot), '1|1|APROBADO|t');
+    });
+    await t.test('falta de stock conserva la venta y permite recuperación tras reposición', async () => {
+      await query("set role service_role; "+start(2,'c')+'; '+event('c')+"; select aprobar_venta_pago('c')");
+      const retry = "set role service_role; select descontar_stock_venta('2')";
+      await assert.rejects(query(retry), /Stock insuficiente/);
+      assert.equal(await query(snapshot.replace('v.id=1','v.id=2')), '1|1|APROBADO|f');
+      await query('update productos set stock=2; update producto_tallas set stock_talla=2');
+      await query(retry);
+      assert.equal(await query(snapshot.replace('v.id=1','v.id=2')), '0|0|APROBADO|t');
+    });
+    await t.test('iniciar un intento impide una aprobación manual simultánea', async () => {
+      const [, second] = await race(start(3,'d'), "update ventas_realizadas set estado_pago='APROBADO' where id=3");
+      assert.match(second.message, /manual|confirmar/);
+      assert.equal(await query("select estado_pago from ventas_realizadas where id=3"), 'PENDIENTE');
+    });
+    await t.test('un cambio de importe invalida el inicio que esperaba el bloqueo', async () => {
+      const [, result] = await race('update ventas_realizadas set monto_total=9000 where id=4', start(4,'e'));
+      assert.match(result.message, /importe/);
+      assert.equal(await query("select count(*) from transacciones_pago where referencia_pedido='p4'"), '0');
+    });
+    await t.test('comparar el detalle bajo bloqueo detecta una sustitución del mismo importe', async context => {
+      const change = `update ventas_realizadas set detalle_compra='[{"id":2,"talla_id":1,"quantity":2}]'`;
+      // Diagnóstico del contrato anterior. El resultado de esta llamada no habilita ningún envío.
+      const [, unguarded] = await race(change + ' where id=4', start(4,'f').replace('7500','9000'));
+      if (!(unguarded instanceof Error)) context.diagnostic('La RPC actual admite el cambio de artículos a igual importe.');
+      // Probar la precondición propuesta dentro de la misma transacción, sin cambiar la RPC real.
+      const guarded = `begin;
+        select iniciar_intento_pago('p5','g','demo','demo','live','PSE',7500)
+        from (select detalle_compra from ventas_realizadas where id=5 for update) locked
+        where detalle_compra='[{"id":1,"talla_id":1,"quantity":2}]'::jsonb;
+        commit;`;
+      const [, result] = await race(change + ' where id=5', guarded);
+      assert.equal(result, '');
+      assert.equal(await query("select count(*) from transacciones_pago where referencia_pedido='p5'"), '0');
+    });
+    await query(migration);
+    const version = () => query("select to_jsonb(v)-'referencia_pedido'-'stock_descontado' from ventas_realizadas v where id=5");
+    const verified = (value, id = 'h') =>
+      `select iniciar_intento_pago_verificado('p5','${id}','demo','demo','live','PSE',7500,${value})`;
+    await t.test('la ruta anterior queda cerrada y solo el servidor accede a la nueva', async () => {
+      await assert.rejects(query('set role service_role; '+start(5,'x')), /permission denied/);
+      for (const role of ['anon','authenticated']) {
+        await assert.rejects(query('set role '+role+'; '+verified('null')), /permission denied/);
+      }
+      for (const value of ['null', "'{}'", "'null'"]) {
+        await assert.rejects(query('set role service_role; '+verified(value)), /Pedido modificado/);
+      }
+    });
+    await t.test('la RPC verificada rechaza cambios de artículos y dirección tras la lectura firmada', async () => {
+      for (const edit of [`detalle_compra='[{"id":3,"talla_id":1,"quantity":2}]'`, "direccion_envio='Dirección de prueba'"]) {
+        const previous = await version();
+        const [, result] = await race('update ventas_realizadas set '+edit+' where id=5', verified("'"+previous+"'"));
+        assert.match(result.message, /Pedido modificado/);
+        assert.equal(await query("select count(*) from transacciones_pago where referencia_pedido='p5'"), '0');
+      }
+    });
+    await t.test('la versión vigente conserva la exclusión de intentos y bloquea la reversión con historial', async () => {
+      const value = "'"+await version()+"'";
+      const [first, second] = await race(verified(value), verified(value,'i'));
+      assert.ok(Number(first) > 0);
+      assert.match(second.message, /otro intento/);
+      await assert.rejects(query(rollback), /preservar/);
+      assert.equal(await query("select count(*) from transacciones_pago where referencia_pedido='p5'"), '1');
+    });
+  } finally {
+    if (starting) ctl('stop', '-m', 'fast');
+    // Solo retirar el directorio único de esta ejecución una vez detenido el servidor.
+    assert.equal(dirname(realpathSync(root)), base);
+    assert.ok(root.startsWith(join(base, 'soft-pg13-')));
+    rmSync(root, { recursive: true, maxRetries: 3 });
+  }
+});

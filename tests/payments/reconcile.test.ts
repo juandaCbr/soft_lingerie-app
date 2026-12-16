@@ -1,3 +1,5 @@
+// Fase 13. Integra tarjeta, 3DS y avisos concurrentes en PGlite sin datos de tarjeta ni SDK.
+import { cardTestCreator } from '../../modules/payments/adapters/davipay/card';
 /**
  * Fase 10. Pruebas con node:test, lector simulado y RPC reales en PGlite temporal.
  * Solo datos sintéticos. No usar las llaves del comercio ni conectarse a Supabase.
@@ -180,4 +182,36 @@ test('recupera una escritura confirmada cuya respuesta se perdió', async () => 
   assert.equal(await f.notify(), 'RETRY');
   assert.equal(await f.recover('a'), 'IGNORED');
   assert.equal((await row()).version, 2);
+});
+
+test('3DS y cierre del navegador: aviso y recuperación concurrentes dejan una sola aprobación', async () => {
+  const initial = await history.read('a');
+  assert.ok(initial);
+  const card = cardTestCreator({
+    merchantId: account.merchantId,
+    async process({ invoice, value, currency, testMode }) {
+      return { success: true, data: { transaction: { data: { invoice, value, currency, testMode,
+        ref_payco: '99', franquicia: 'VISA', '3DS': 'sim_sesion', cc_network_response: 'sim_red' } } } };
+    },
+    async validate3ds() { throw new Error('Navegador cerrado'); },
+  });
+  const created = await card.createPayment(initial, { token: card.tokenize('success') });
+  assert.equal(created.outcome.status, 'ACTION_REQUIRED');
+  assert.equal(created.outcome.action.type, 'AUTHENTICATE');
+  const event = { p_intento: 'a', p_version: initial.version, p_estado: created.outcome.status,
+    p_externo: created.transactionId ?? null, p_motivo: null, p_revision: null };
+  await history.register(event);
+  const pending = await card.authenticate(created.outcome.action.challengeId);
+  card.dispose();
+  assert.equal(pending.outcome.status, 'PENDING');
+  await history.register({ ...event, p_version: 2, p_estado: 'PENDING', p_motivo: pending.outcome.reason });
+  const f = fixture();
+  assert.equal(await f.notify(form({ x_amount: '8500.00' })), 'INVALID');
+  assert.equal((await row()).estado, 'PENDING');
+  assert.deepEqual((await Promise.all([f.notify(), f.recover('a')])).sort(), ['IGNORED', 'RECORDED']);
+  const events = await db.query(`select estado_observado from eventos_pago
+    where intento_id = (select id from transacciones_pago where referencia_intento='a') order by version`);
+  assert.deepEqual(events.rows.map((e: { estado_observado: string }) => e.estado_observado),
+    ['CREATED', 'ACTION_REQUIRED', 'PENDING', 'APPROVED']);
+  assert.equal((await db.query("select estado_pago from ventas_realizadas where referencia_pedido='uno'")).rows[0].estado_pago, 'PENDIENTE');
 });

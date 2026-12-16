@@ -1,9 +1,16 @@
+<!-- Fase 13. Contrato de inicio con sesión de checkout y bloqueo de venta. Solo probado en PostgreSQL temporal. -->
 <!-- Fase 2. Guía de persistencia y pruebas sobre PostgreSQL aislado. Sin autorización de despliegue. -->
 # Historial de pagos
 
 La migración propuesta está en `scripts/sql/2026-12-15-historial-pagos.sql`. La tienda aún no la utiliza. El esquema requiere los roles de Supabase y las columnas de ventas usadas por el checkout. La relación usa una referencia textual única, sin depender del tipo de la clave interna de la venta.
 
 ## Flujo del servidor
+
+**Actualización de fase 13 para el paso 2.** Con el SQL local `scripts/sql/2026-12-16-inicio-pago-verificado.sql`, la entrada del servidor pasa a ser `iniciar_intento_pago_verificado`. La función de fase 2 descrita abajo queda como implementación interna sin permiso directo para service_role. Ambas deben tener el mismo propietario. No se ha conectado el checkout ni aplicado este cambio en Supabase.
+
+El servidor debe validar la sesión con `readSession` y pasar como último parámetro `p_version_pedido` el objeto exacto que acaba de verificar, con todas las columnas de `sessionFields`, incluidos los valores nulos. Nunca reconstruirlo desde el navegador ni hacer una lectura intermedia para sustituir la versión firmada. La RPC compara los datos bajo bloqueo. Si detecta un cambio, volver a validar el pedido y su autorización antes de iniciar un pago. No registrar la proyección ni el cuerpo de la llamada.
+
+El orden local probado fue historial, aprobación e inicio verificado. El script homónimo en `scripts/sql/rollback/` restaura el contrato anterior solo en una instalación sin referencias ni historial. Revertir en orden inverso y con los consumidores detenidos. Antes de desplegar, comprobar los tipos reales, el formato de la proyección tras pasar por PostgREST, el propietario y los permisos efectivos.
 
 1. El flujo futuro asignará una `referencia_pedido` estable al crear la venta. Los pedidos anteriores siguen con NULL, sin modificar `referencia_wompi`, interpretar sufijos ni reconstruir intentos. No mezclar ambos flujos en una venta.
 2. Validar el pedido, su contenido y la autorización del cliente antes de llamar a `iniciar_intento_pago`. Esta operación bloquea la venta y comprueba estado e importe. Guarda el intento y su primer evento de manera atómica. Solo una creación confirmada habilita el envío inicial al proveedor. Si se pierde la respuesta, consultar por la referencia del intento. Nunca reenviar por un error de transporte.

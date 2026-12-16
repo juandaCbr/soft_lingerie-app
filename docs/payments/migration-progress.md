@@ -1,7 +1,7 @@
-<!-- Fases 0 a 12. Bitácora de pagos y administración. Distinguir demostraciones y acceso a Supabase habilitado. -->
+<!-- Fases 0 a 13. Bitácora de pagos y pruebas. Las bases temporales no validan el esquema desplegado. -->
 # Migración de pagos de Soft Lingerie
 
-**Fase 12 aprobada con la consulta administrativa desactivada.** Las acciones nuevas se simulan localmente. El checkout sigue usando Wompi. Ver [auditoría inicial](README.md), [contratos del motor](architecture.md) e [historial](history.md).
+**Fase 13 aprobada con pruebas locales.** Se reprodujo y corrigió localmente el inicio con artículos modificados por el mismo importe. La consulta administrativa sigue desactivada y el checkout sigue usando Wompi. Ver [auditoría inicial](README.md), [contratos del motor](architecture.md) e [historial](history.md).
 
 ## Punto de partida
 
@@ -166,6 +166,20 @@ Se autorizó preparar la integración desactivada, sin migraciones. En `app/admi
 `modules/payments/admin/summary.ts` prioriza conflictos de cualquier intento. La demostración en `tests/payments/preview/Admin.tsx` permite revisar alertas, simular consultas, confirmación histórica, recuperación de inventario, archivo y restauración. Solo conserva las acciones en memoria con un actor ficticio. Ejecutar `node tests/payments/preview/build.mjs admin` y abrir el HTML temporal. El empaquetador compartido conserva la entrada anterior con marcas LEGACY-WOMPI de fase 12.
 
 Pasaron 68 pruebas TypeScript de pagos incluidas las de `tests/payments/admin.test.ts`, tres pruebas del componente con dependencias simuladas en `tests/payments/admin-page.test.mjs`, TypeScript del proyecto y ESLint de archivos nuevos y la vista local. En Edge sin conexión pasaron `admin-check.mjs` y `check.mjs` a 360 y 1366 px. Pendientes validación con Supabase, auditoría persistente con identidad autenticada y conciliación real. No se conectaron acciones nuevas de escritura ni se activó la opción.
+
+La fase 12 se publicó con el commit `0155e5f`, incluido el cambio previo de `AGENTS.md`.
+
+## Fase 13 · Pruebas integrales
+
+Se autorizó ejecutar los SQL en PostgreSQL 17 temporal, limitado a localhost, sin usar bases existentes. En Windows, `node --test --test-reporter=spec tests/payments/postgres-concurrency.test.mjs` crea una instancia con contraseña aleatoria, datos ficticios y sesiones independientes. Comprueba los bloqueos mediante `pg_blocking_pids`, detiene el servidor y retira su directorio temporal. La etiqueta live es un valor sintético para probar las RPC. No se contactó con proveedores ni se aplicó SQL remoto.
+
+En la RPC de fase 2, cambiar el importe impide iniciar el intento que esperaba el bloqueo. Sustituir los artículos conservando el importe sí permite iniciarlo. Se reprodujo con dos conexiones y se ensayó la comparación del detalle bajo bloqueo. La sesión firmada por sí sola no protege el intervalo entre verificar la venta e iniciar el intento.
+
+Se amplió `tests/payments/reconcile.test.ts` para enlazar tarjeta ficticia, 3DS interrumpido, rechazo de firma alterada y recuperación simultánea con un aviso válido. La única aprobación del intento de prueba no modifica la venta. Pasaron 105 pruebas de regresión y panel, 69 de pagos TypeScript, los recorridos de checkout y administración en Edge sin conexión a 360 y 1366 px, TypeScript del proyecto y ESLint de pagos y pruebas. No se probó el entorno desplegado, un banco real ni la entrega externa de webhooks.
+
+El usuario autorizó preparar y probar la corrección local sin desplegarla. Se añadieron `scripts/sql/2026-12-16-inicio-pago-verificado.sql` y su reversión en `scripts/sql/rollback/`. La nueva entrada contrasta la proyección firmada completa bajo bloqueo y delega en la función anterior. Se revoca el acceso directo de service_role a esa función. Ver el [contrato de inicio](history.md). No se sustituyeron bloques del checkout.
+
+Pasaron los 13 escenarios en PostgreSQL 17.7 y su prueba contenedora, incluidos cambios de artículos y dirección, permisos, recuperación de stock, aprobación concurrente y reversión. En total Node informó 188 pruebas aprobadas contando subpruebas. La instancia temporal quedó detenida. Pendientes la integración del consumidor con la nueva RPC y la verificación de la proyección en PostgREST. No retirar Wompi mientras siga siendo el flujo activo.
 
 ## Decisiones del usuario
 

@@ -1,7 +1,7 @@
-<!-- Fases 0 a 3. Registro de avance y aprobaciones para retomar la migración sin confundir propuestas con cambios ejecutados. -->
+<!-- Fases 0 a 4. Registro de avance y aprobaciones para retomar la migración sin confundir propuestas con cambios ejecutados. -->
 # Migración de pagos de Soft Lingerie
 
-**Fase 3 preparada en la rama de migración.** El checkout usa Wompi con sesión propia y catálogo revalidado. Ver [auditoría inicial](README.md), [contratos del motor](architecture.md) e [historial](history.md). La fase 4 requiere completar el procedimiento de cierre y obtener autorización.
+**Fase 4 probada localmente.** El checkout usa Wompi con sesión propia y catálogo revalidado. Ver [auditoría inicial](README.md), [contratos del motor](architecture.md) e [historial](history.md). La fase 5 requiere completar el procedimiento de cierre y obtener autorización.
 
 ## Punto de partida
 
@@ -36,6 +36,32 @@ La fase 2 se publicó en la rama de migración con el commit `60ec2c5`.
 - Las pruebas de rutas y recuperación están en `scripts/payment-flow.test.cjs` y las de permisos, aprobación y reversión en `tests/payments/history.test.cjs`. Pendientes pruebas en navegador y concurrencia real. La sesión detecta cambios al leer el pedido, sin mantener bloqueos durante la llamada externa. Al conectar el nuevo motor habrá que contrastar la versión bajo bloqueo al iniciar el intento.
 
 - Pasaron 102 pruebas de rutas, mantenimiento, imágenes e historial y 12 del núcleo. TypeScript del proyecto y ESLint de los archivos de código revisados pasaron. No se ejecutaron pagos reales ni se modificaron Supabase, VPS o el archivo privado de entorno.
+
+La fase 3 se publicó con el commit `1fb8aab`.
+
+## Fase 4 · Simulador local
+
+Se aprobaron pruebas automatizadas y un comando local sin cambiar la tienda. En `tests/payments/simulator/`, `provider.ts` implementa el contrato con un intento ficticio en memoria y `run.ts` evalúa las observaciones con el núcleo. No se sustituyó código. Sin red, credenciales, persistencia ni rutas nuevas. El simulador rechaza producción mediante NODE_ENV y bloquea la fase de compilación de producción de Next.
+
+Desde la raíz, ejecutar el primer comando para listar opciones y el segundo para probar una. El tercero ejecuta las pruebas específicas.
+
+```powershell
+node --import tsx scripts/simular-pago.ts
+node --import tsx scripts/simular-pago.ts sin-respuesta
+node --import tsx --test tests/payments/simulator.test.ts
+```
+
+| Escenario | Resultado esperado |
+| --- | --- |
+| aprobado, rechazado, error, cancelado | Mostrar el resultado correspondiente |
+| espera | Esperar y confirmar |
+| abandono | Esperar hasta la expiración simulada |
+| sin-respuesta | Verificar el intento sin ID y recuperar la aprobación sin crear otro cobro |
+| duplicado | Ignorar una aprobación idéntica |
+| doble-cobro | Conservar la primera aprobación y pedir revisión por el segundo ID |
+| aviso-tardio | Ignorar un pendiente posterior a la aprobación |
+
+Pasaron 102 pruebas de regresión, 12 del núcleo y 12 del simulador, TypeScript del proyecto y ESLint del simulador y las pruebas de pagos. Se comprobó el comando con sin-respuesta. Los escenarios reproducen resultados normalizados, sin simular la red, la firma real de DaviPay, el inventario ni su interfaz. El historial SQL se prueba aparte.
 
 ## Decisiones del usuario
 

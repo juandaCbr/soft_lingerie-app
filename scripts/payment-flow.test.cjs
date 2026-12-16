@@ -1,3 +1,4 @@
+// Fase 14. Simula la eliminación administrativa concurrente con dobles de sesión y Supabase sin red.
 // Fase 3. Pruebas aisladas de sesión, inventario y rutas de pago con Supabase y proveedor simulados.
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { test } = require('node:test');
@@ -16,6 +17,7 @@ function harness(options = {}) {
     NEXT_PUBLIC_WOMPI_API_URL: 'https://production.wompi.co/v1', WOMPI_EVENTS_SECRET: 'event_secret', ...options.env };
   const cache = new Map();
   const db = { rpc: async (name, args) => { state.rpcs.push({ name, args }); return { data: {}, error: state.rpcError || null }; }, from(table) {
+    if (state.adminDelete && table === 'ventas_realizadas') return state.adminDelete();
     let write;
     let single = false;
     const query = new Proxy({}, { get(_, method) {
@@ -48,6 +50,10 @@ function harness(options = {}) {
     const mod = { exports: {} };
     cache.set(filename, mod.exports);
     const requireModule = id => {
+      if (id === 'next/headers') return { cookies: async () => ({ getAll: () => [] }) };
+      if (id === '@supabase/ssr') return { createServerClient: () => ({
+        ...db, auth: { getUser: async () => ({ data: { user: { id: 'admin-demo' } } }) },
+      }) };
       if (id === 'server-only') return {};
       if (id === '@supabase/supabase-js') return { createClient: () => db };
       if (id === 'next/server') return { NextResponse: { json(data, init) {
@@ -65,6 +71,32 @@ function harness(options = {}) {
     return mod.exports;
   }
   return { load, state };
+}
+
+for (const status of ['PENDIENTE', 'APROBADO', null]) {
+  test('eliminar pendiente respeta el estado al borrar: ' + (status ?? 'ya eliminado'), async () => {
+    let deleted = false;
+    const { load, state } = harness({ perfiles: { es_admin: true }, adminDelete() {
+      const filters = {};
+      let deleting = false;
+      return {
+        select() { return this; },
+        eq(key, value) { filters[key] = value; return this; },
+        delete() { deleting = true; return this; },
+        async maybeSingle() {
+          if (!deleting) return { data: { id: '123', estado_pago: 'PENDIENTE' } };
+          assert.deepEqual(filters, { id: '123', estado_pago: 'PENDIENTE' });
+          deleted = status === filters.estado_pago;
+          return { data: deleted ? { id: '123' } : null };
+        },
+      };
+    } });
+    const { POST } = load('app/api/admin/venta-eliminar-pendiente/route.ts');
+    const response = await POST(new Request('https://tienda.example/api/admin/venta-eliminar-pendiente', { method: 'POST', body: JSON.stringify({ ventaId: '123' }) }));
+    assert.equal(response.status, status === 'PENDIENTE' ? 200 : 409);
+    assert.equal(deleted, status === 'PENDIENTE');
+    assert.deepEqual(state.rpcs, []);
+  });
 }
 const ref = 'SOFT-1796396400000-abc';
 const form = { nombre: 'MARIA PEREZ', email: 'maria@example.test', telefono: '3001234567', documento_cliente: '12345678', ciudad: 'Valledupar', departamento: 'Cesar', direccion: 'Calle 1', barrio: 'Centro', apartamento: '' };

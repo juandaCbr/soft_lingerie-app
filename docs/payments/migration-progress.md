@@ -1,7 +1,7 @@
-<!-- Fases 0 a 13. Bitácora de pagos y pruebas. Las bases temporales no validan el esquema desplegado. -->
+<!-- Fases 0 a 14. Bitácora de pagos, pruebas y dependencias. La auditoría no autoriza retiradas ni despliegues. -->
 # Migración de pagos de Soft Lingerie
 
-**Fase 13 aprobada con pruebas locales.** Se reprodujo y corrigió localmente el inicio con artículos modificados por el mismo importe. La consulta administrativa sigue desactivada y el checkout sigue usando Wompi. Ver [auditoría inicial](README.md), [contratos del motor](architecture.md) e [historial](history.md).
+**Fase 14 aprobada para publicar la auditoría y la corrección local.** Se protegió el borrado de pendientes ante una aprobación concurrente. El checkout sigue usando Wompi. Las retiradas y el despliegue siguen pendientes de autorización. Ver [revisión de limpieza](cleanup-review.md), [contratos del motor](architecture.md) e [historial](history.md).
 
 ## Punto de partida
 
@@ -180,6 +180,16 @@ Se amplió `tests/payments/reconcile.test.ts` para enlazar tarjeta ficticia, 3DS
 El usuario autorizó preparar y probar la corrección local sin desplegarla. Se añadieron `scripts/sql/2026-12-16-inicio-pago-verificado.sql` y su reversión en `scripts/sql/rollback/`. La nueva entrada contrasta la proyección firmada completa bajo bloqueo y delega en la función anterior. Se revoca el acceso directo de service_role a esa función. Ver el [contrato de inicio](history.md). No se sustituyeron bloques del checkout.
 
 Pasaron los 13 escenarios en PostgreSQL 17.7 y su prueba contenedora, incluidos cambios de artículos y dirección, permisos, recuperación de stock, aprobación concurrente y reversión. En total Node informó 188 pruebas aprobadas contando subpruebas. La instancia temporal quedó detenida. Pendientes la integración del consumidor con la nueva RPC y la verificación de la proyección en PostgREST. No retirar Wompi mientras siga siendo el flujo activo.
+
+La fase 13 se publicó con el commit `1907d95`.
+
+## Fase 14 · Auditoría antes de la limpieza
+
+La [revisión individual](cleanup-review.md) registra 19 bloques anteriores y el nuevo de fase 14. Se verificaron las parejas de marcas y su contenido comentado. No se eliminó ningún archivo ni bloque. Falta acordar el cierre histórico y autorizar las retiradas por separado.
+
+El usuario autorizó exigir el estado PENDIENTE en el borrado de `app/api/admin/venta-eliminar-pendiente/route.ts`. La sentencia anterior queda comentada. Si otra operación aprobó o eliminó la venta después de leerla, la ruta devuelve HTTP 409. Esta condición no identifica transacciones externas en curso.
+
+Se añadieron tres casos en `scripts/payment-flow.test.cjs` y una carrera entre dos sesiones en `tests/payments/postgres-concurrency.test.mjs`. Pasaron 108 pruebas de regresión y panel, 69 de pagos TypeScript y 15 de PostgreSQL temporal, contando subpruebas. También pasaron TypeScript del proyecto y ESLint de los tres archivos de código modificados. No se consultaron pedidos reales ni se aplicaron migraciones remotas o despliegues.
 
 ## Decisiones del usuario
 

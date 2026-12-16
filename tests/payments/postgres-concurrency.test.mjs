@@ -1,3 +1,4 @@
+// Fase 14. Verifica el borrado condicional frente a una aprobación en otra sesión del clúster temporal.
 /**
  * Fase 13. Prueba RPC en sesiones PostgreSQL 17 independientes sobre un clúster desechable.
  * Solo Windows, localhost y datos sintéticos. No heredar PGHOST, PGDATA ni credenciales externas.
@@ -167,6 +168,13 @@ test('PostgreSQL temporal: concurrencia, permisos y recuperación', async t => {
       const [, result] = await race(change + ' where id=5', guarded);
       assert.equal(result, '');
       assert.equal(await query("select count(*) from transacciones_pago where referencia_pedido='p5'"), '0');
+    });
+    await t.test('el borrado pendiente espera la aprobación y conserva la venta pagada', async () => {
+      await query("grant delete on ventas_realizadas to service_role; insert into ventas_realizadas(id,monto_total) values (6,7500)");
+      const [, removed] = await race("update ventas_realizadas set estado_pago='APROBADO' where id=6",
+        "delete from ventas_realizadas where id=6 and estado_pago='PENDIENTE' returning id");
+      assert.equal(removed, '');
+      assert.equal(await query('select estado_pago from ventas_realizadas where id=6'), 'APROBADO');
     });
     await query(migration);
     const version = () => query("select to_jsonb(v)-'referencia_pedido'-'stock_descontado' from ventas_realizadas v where id=5");

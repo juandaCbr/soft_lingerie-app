@@ -1,7 +1,7 @@
-<!-- Fases 0 a 11. Bitácora del motor, adaptadores y vista React local. Distinguir simulaciones de integraciones habilitadas. -->
+<!-- Fases 0 a 12. Bitácora de pagos y administración. Distinguir demostraciones y acceso a Supabase habilitado. -->
 # Migración de pagos de Soft Lingerie
 
-**Fase 11 aprobada como demostración local aislada.** Bre-B sigue oculto hasta confirmar el contrato de venta no presente. El checkout sigue usando Wompi. Ver [auditoría inicial](README.md), [contratos del motor](architecture.md) e [historial](history.md).
+**Fase 12 aprobada con la consulta administrativa desactivada.** Las acciones nuevas se simulan localmente. El checkout sigue usando Wompi. Ver [auditoría inicial](README.md), [contratos del motor](architecture.md) e [historial](history.md).
 
 ## Punto de partida
 
@@ -156,6 +156,16 @@ node tests/payments/preview/check.mjs
 ```
 
 Pasaron TypeScript, ESLint de la vista y seis recorridos sin conexión en Edge a 360 y 1366 px de ancho. Se comprobó el cambio de tarifa, aprobación, consulta tras espera, rechazo, reintento y salida sin confirmar. Los controles tienen etiquetas, foco al cambiar de pantalla y anuncios del total. Pendientes la revisión con lector de pantalla y dispositivos físicos, la integración con el historial y el retorno bancario real.
+
+La fase 11 se publicó con el commit `83f8552`.
+
+## Fase 12 · Administración
+
+Se autorizó preparar la integración desactivada, sin migraciones. En `app/admin/pedidos/page.tsx` el enlace a `app/admin/pedidos/pagos/page.tsx` requiere referencia de pedido y `NEXT_PUBLIC_ADMIN_PAYMENT_HISTORY=true` al compilar. La página comprueba también la opción y la sesión administrativa antes de obtener el cliente privilegiado. Solo consulta el historial guardado. Detecta respuestas truncadas por cantidad de intentos y versiones. No habilitar antes de validar el esquema de fase 2 en un entorno aislado. No se modificaron las acciones existentes.
+
+`modules/payments/admin/summary.ts` prioriza conflictos de cualquier intento. La demostración en `tests/payments/preview/Admin.tsx` permite revisar alertas, simular consultas, confirmación histórica, recuperación de inventario, archivo y restauración. Solo conserva las acciones en memoria con un actor ficticio. Ejecutar `node tests/payments/preview/build.mjs admin` y abrir el HTML temporal. El empaquetador compartido conserva la entrada anterior con marcas LEGACY-WOMPI de fase 12.
+
+Pasaron 68 pruebas TypeScript de pagos incluidas las de `tests/payments/admin.test.ts`, tres pruebas del componente con dependencias simuladas en `tests/payments/admin-page.test.mjs`, TypeScript del proyecto y ESLint de archivos nuevos y la vista local. En Edge sin conexión pasaron `admin-check.mjs` y `check.mjs` a 360 y 1366 px. Pendientes validación con Supabase, auditoría persistente con identidad autenticada y conciliación real. No se conectaron acciones nuevas de escritura ni se activó la opción.
 
 ## Decisiones del usuario
 

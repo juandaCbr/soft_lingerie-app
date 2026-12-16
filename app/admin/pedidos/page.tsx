@@ -1,3 +1,4 @@
+// Fase 12. Panel de ventas React y Supabase. Consulta opcional de historial con autorización en servidor.
 "use client";
 
 import { useEffect, useState, useMemo, Suspense } from 'react';
@@ -456,6 +457,12 @@ function AdminPedidosContent() {
                         )}
                       </div>
                       <div className="w-full flex flex-col gap-3">
+                        {process.env.NEXT_PUBLIC_ADMIN_PAYMENT_HISTORY === 'true' && venta.referencia_pedido && (
+                          <Link prefetch={false} href={'/admin/pedidos/pagos?pedido=' + encodeURIComponent(venta.referencia_pedido)}
+                            className="rounded-2xl bg-ink px-4 py-3 text-center font-bold text-white">
+                            Revisar historial de pagos
+                          </Link>
+                        )}
                         {(venta.estado_pago || 'PENDIENTE') !== 'APROBADO' && (
                           <>
                             <button

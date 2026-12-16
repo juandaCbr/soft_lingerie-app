@@ -1,7 +1,7 @@
-<!-- Fases 0 a 8. Bitácora de acuerdos y pruebas del motor y sus adaptadores. Distinguir simulaciones de habilitaciones reales. -->
+<!-- Fases 0 a 9. Bitácora del motor y sus adaptadores. Distinguir los catálogos de Apify de los permisos de procesamiento. -->
 # Migración de pagos de Soft Lingerie
 
-**Fase 8 aprobada con simulaciones locales.** Se verificaron la autenticación y las consultas de catálogos en la fase 5. Falta confirmar los permisos de procesamiento directo del comercio y cómo operar en modo de pruebas. El checkout sigue usando Wompi. Ver [auditoría inicial](README.md), [contratos del motor](architecture.md) e [historial](history.md).
+**Fase 9 aprobada con alcance documental.** Bre-B sigue oculto hasta confirmar el contrato de venta no presente. El checkout sigue usando Wompi. Ver [auditoría inicial](README.md), [contratos del motor](architecture.md) e [historial](history.md).
 
 ## Punto de partida
 
@@ -112,6 +112,23 @@ La [guía de tokenización](https://docs.davipay.com/docs/tokenizacion-de-client
 La [guía de 3DS](https://docs.davipay.com/docs/technical-documentation-template) documenta los cuatro campos para el SDK. Faltan la configuración 75 y ejemplos reales para validar formatos, orígenes y ventana emisora. Con o sin desafío, incluso ante éxito del SDK o pérdida de respuesta, el intento queda pendiente de verificación en servidor. La consulta y conciliación corresponden a la fase 10 y la interfaz a la 11.
 
 Pasaron las 10 pruebas nuevas de `tests/payments/card.test.ts` y las 147 anteriores, TypeScript del proyecto y ESLint de pagos y sus pruebas. Se ejecutó tsx fuera del entorno restringido por un fallo de Windows al consultar el usuario. Sin llamadas de pago, migraciones remotas ni cambios en producción.
+
+La fase 8 se publicó con el commit `d520ed0`.
+
+## Fase 9 · Disponibilidad de Bre-B
+
+El 15 de diciembre de 2026 se consultaron los dos catálogos de [Apify](https://api.epayco.co/) con autenticación. Tanto `GET /transaction/payment/methods` como `GET /client/payment/methods` respondieron HTTP 200 con 49 métodos cada uno. Se contrastó el campo `id` del catálogo general con `paymentMethodId` del comercio.
+
+| Código | Modalidad | Campo `status` del comercio |
+| --- | --- | --- |
+| `BRE-VNP` | Venta no presente, candidata para la tienda en línea | `true` |
+| `BRE-VP` | Venta presente, fuera del alcance del checkout web | `true` |
+
+El estado observado no acredita permiso para iniciar pagos directos. La colección pública consultada no incluyó los dos códigos ni un contrato específico de Bre-B. Identifica `QRDV` como QR Davivienda. No tratarlo como equivalente a `BRE-VNP`.
+
+El usuario decidió mantener Bre-B oculto. Antes de implementarlo, solicitar a soporte confirmación del canal permitido para el checkout propio, permisos y entorno de prueba, creación con referencia única e importe COP, acción del comprador, vencimiento, consulta de estado, firma de notificaciones y reglas de reintento. No asumir que se requiere QR.
+
+Solo se actualizó esta bitácora. Sin adaptador, simulación, cambios en la interfaz, bloques sustituidos ni operaciones de pago.
 
 ## Decisiones del usuario
 

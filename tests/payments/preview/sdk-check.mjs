@@ -1,4 +1,4 @@
-﻿// Fase 14.3. Prueba ePayco.js real con Edge, Playwright y esbuild. Sin .env, red ni datos reales.
+﻿// Fase 14.4. Comprueba rastros de datos ficticios. Prueba ePayco.js real con Edge, Playwright y esbuild. Sin .env, red ni datos reales.
 // Copias temporales de code.jquery.com/jquery-3.7.1.min.js y checkout.epayco.co/epayco.min.js.
 // El navegador verifica la integridad antes de ejecutar. Nunca reenviar solicitudes al proveedor.
 import assert from 'node:assert/strict';
@@ -17,6 +17,9 @@ try {
   page.setDefaultTimeout(4000);
   const calls = [];
   const errors = [];
+  page.on('console', entry => {
+    if (/424242|Prueba Local|test@example|sim_result|\b123\b/.test(entry.text())) errors.push('Registro sensible');
+  });
   page.on('pageerror', e => errors.push(e.name));
   await page.route('**/*', route => {
     const url = route.request().url();
@@ -58,6 +61,11 @@ try {
   assert.deepEqual(errors, []);
   assert.deepEqual(calls, [api+'encrypt', api+'tokenize']);
   assert.deepEqual(await page.evaluate(() => tokens), ['sim_result']);
+  // El SDK sí guarda configuración y sesión. Buscar únicamente los datos del formulario y el token.
+  assert.equal(await page.evaluate(markers => {
+    const saved = JSON.stringify([localStorage, sessionStorage, document.cookie, document.body.innerText]);
+    return markers.some(value => saved.includes(value)) || /\b123\b/.test(saved);
+  }, [...values.slice(0,3), 'sim_result']), false);
   console.log('SDK local OK, dos solicitudes interceptadas');
 } finally {
   await browser.close();

@@ -1,7 +1,7 @@
-<!-- Fases 0 a 7. Registro de avance y aprobaciones para retomar la migración sin confundir propuestas con cambios ejecutados. -->
+<!-- Fases 0 a 8. Bitácora de acuerdos y pruebas del motor y sus adaptadores. Distinguir simulaciones de habilitaciones reales. -->
 # Migración de pagos de Soft Lingerie
 
-**Fase 7 simulada localmente.** Se verificaron la autenticación y las consultas de catálogos. Falta confirmar los permisos de procesamiento directo del comercio y cómo operar en modo de pruebas. El checkout sigue usando Wompi. Ver [auditoría inicial](README.md), [contratos del motor](architecture.md) e [historial](history.md).
+**Fase 8 aprobada con simulaciones locales.** Se verificaron la autenticación y las consultas de catálogos en la fase 5. Falta confirmar los permisos de procesamiento directo del comercio y cómo operar en modo de pruebas. El checkout sigue usando Wompi. Ver [auditoría inicial](README.md), [contratos del motor](architecture.md) e [historial](history.md).
 
 ## Punto de partida
 
@@ -100,6 +100,18 @@ Se autorizó simular la creación y confirmación OTP sin modificar la tienda. E
 En la [colección oficial](https://api.epayco.co/), la confirmación exige idSessionToken pero el ejemplo de creación lo devuelve nulo. Sin sesión válida se solicita verificación. Incluso una confirmación positiva requiere contrastar la transacción antes de aprobar la venta. Pendientes confirmar con el proveedor la sesión real, su vencimiento, el tratamiento de errores y las reglas de reintento. El control en memoria no sustituye la coordinación entre procesos.
 
 Pasaron las siete pruebas nuevas de `tests/payments/daviplata.test.ts`, las 140 anteriores, TypeScript del proyecto y ESLint de pagos y sus pruebas.
+
+La fase 7 se publicó con el commit `3503e32`.
+
+## Fase 8 · Tarjetas, tokenización y 3D Secure
+
+El usuario autorizó la simulación local sin conectar el checkout ni enviar datos de tarjeta. En `modules/payments/adapters/davipay/card.ts` cada instancia genera tokens ficticios, consume el token antes de procesar el intento y entrega un identificador aleatorio para el desafío. Los datos privados de 3DS permanecen en memoria hasta consumir el desafío o cerrar la instancia. La protección contra duplicados se limita a esa instancia. No se sustituyó ni comentó código anterior.
+
+La [guía de tokenización](https://docs.davipay.com/docs/tokenizacion-de-clientes) describe ePayco.js para pagos futuros. Falta confirmar con soporte el uso para una compra puntual con formulario propio, el campo de envío, la vigencia del token, los permisos de procesamiento directo y el entorno de pruebas. El simulador usa un contrato interno con importes en pesos y marcadores ficticios. No enviar ese objeto a Apify.
+
+La [guía de 3DS](https://docs.davipay.com/docs/technical-documentation-template) documenta los cuatro campos para el SDK. Faltan la configuración 75 y ejemplos reales para validar formatos, orígenes y ventana emisora. Con o sin desafío, incluso ante éxito del SDK o pérdida de respuesta, el intento queda pendiente de verificación en servidor. La consulta y conciliación corresponden a la fase 10 y la interfaz a la 11.
+
+Pasaron las 10 pruebas nuevas de `tests/payments/card.test.ts` y las 147 anteriores, TypeScript del proyecto y ESLint de pagos y sus pruebas. Se ejecutó tsx fuera del entorno restringido por un fallo de Windows al consultar el usuario. Sin llamadas de pago, migraciones remotas ni cambios en producción.
 
 ## Decisiones del usuario
 

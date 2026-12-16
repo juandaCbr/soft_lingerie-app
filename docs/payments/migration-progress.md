@@ -1,4 +1,4 @@
-<!-- Fases 0 a 5. Registro de avance y aprobaciones para retomar la migración sin confundir propuestas con cambios ejecutados. -->
+<!-- Fases 0 a 6. Registro de avance y aprobaciones para retomar la migración sin confundir propuestas con cambios ejecutados. -->
 # Migración de pagos de Soft Lingerie
 
 **Fase 5 cerrada con verificaciones pendientes.** Se verificaron la autenticación y las consultas de catálogos. Falta confirmar los permisos de procesamiento directo del comercio y cómo operar en modo de pruebas. El checkout sigue usando Wompi. Ver [auditoría inicial](README.md), [contratos del motor](architecture.md) e [historial](history.md).
@@ -80,6 +80,16 @@ Pasaron 9 pruebas nuevas y 126 de regresión, TypeScript del proyecto y ESLint d
 Posteriormente se autorizaron la autenticación real y las consultas de solo lectura a [Apify](https://api.epayco.co/). Login y tres consultas respondieron HTTP 200. El catálogo de transacciones devolvió 49 métodos. PSE incluyó NEQUI (1507) entre 52 entidades con código positivo. Resolver siempre el código desde la lista vigente. Los entornos enumerados fueron En Pruebas (1) y Producción (2). Estos catálogos no acreditan habilitación por cuenta ni seleccionan el modo de cobro. No se iniciaron pagos. La [guía 3DS](https://docs.davipay.com/docs/technical-documentation-template) indica solicitar la configuración 75 después de implementar.
 
 La respuesta de autenticación y los metadatos del token no mostraron un indicador explícito de 3DS. Su ausencia no confirma que esté desactivado. Sigue pendiente verificar con DaviPay la configuración 75 del comercio. El usuario autorizó cerrar esta fase con estas comprobaciones pendientes.
+
+La fase 5 se publicó con el commit `02225f9`.
+
+## Fase 6 · PSE y Nequi
+
+Se autorizó preparar y probar el adaptador sin activar el botón. En `modules/payments/adapters/davipay/`, `banks.ts` y `server.ts` consultan y depuran el catálogo. La consulta real devolvió 52 entidades y NEQUI con código 1507. Se usa el código vigente, sin fijarlo en el checkout.
+
+`pse.ts` implementa la creación simulada según la ficha Transacción PSE de [Apify](https://api.epayco.co/). Revalida el banco y acepta únicamente intentos de prueba. Exige redirección HTTPS de origen autorizado, importe, moneda y factura coincidentes. Una respuesta incierta exige verificación. No hay transporte de cobro conectado ni cambios en la tienda. No se retiró código anterior.
+
+Pasaron 140 pruebas, incluidas cinco de `tests/payments/pse.test.ts`, TypeScript y ESLint del módulo y sus pruebas. Antes de activar se deben confirmar permisos, testMode, orígenes bancarios, identificadores externos, formato real de respuesta y conciliación. La interfaz deberá recoger nombre y apellido separados y tipo documental sin inferirlos. No se probó una transacción bancaria.
 
 ## Decisiones del usuario
 

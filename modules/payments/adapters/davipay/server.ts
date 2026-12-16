@@ -1,6 +1,12 @@
+// Fase 6. Consulta bancos PSE desde el servidor. Solo devuelve códigos y nombres al consumidor.
 // Fase 5. Acceso exclusivo del servidor a las llaves de DaviPay. Sin llamadas al importar el módulo.
 import 'server-only';
 import { authenticate } from './auth';
+import { listPseBanks } from './banks';
+
+export async function getPseBanks() {
+  return listPseBanks(await requestDavipayToken(), fetch);
+}
 
 // El token solo se utilizará dentro del adaptador. No devolverlo al navegador ni guardarlo en el historial.
 export function requestDavipayToken() {

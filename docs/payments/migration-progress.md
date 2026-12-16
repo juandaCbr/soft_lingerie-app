@@ -1,7 +1,7 @@
-<!-- Fases 0 a 4. Registro de avance y aprobaciones para retomar la migración sin confundir propuestas con cambios ejecutados. -->
+<!-- Fases 0 a 5. Registro de avance y aprobaciones para retomar la migración sin confundir propuestas con cambios ejecutados. -->
 # Migración de pagos de Soft Lingerie
 
-**Fase 4 probada localmente.** El checkout usa Wompi con sesión propia y catálogo revalidado. Ver [auditoría inicial](README.md), [contratos del motor](architecture.md) e [historial](history.md). La fase 5 requiere completar el procedimiento de cierre y obtener autorización.
+**Fase 5 cerrada con verificaciones pendientes.** Se verificaron la autenticación y las consultas de catálogos. Falta confirmar los permisos de procesamiento directo del comercio y cómo operar en modo de pruebas. El checkout sigue usando Wompi. Ver [auditoría inicial](README.md), [contratos del motor](architecture.md) e [historial](history.md).
 
 ## Punto de partida
 
@@ -62,6 +62,24 @@ node --import tsx --test tests/payments/simulator.test.ts
 | aviso-tardio | Ignorar un pendiente posterior a la aprobación |
 
 Pasaron 102 pruebas de regresión, 12 del núcleo y 12 del simulador, TypeScript del proyecto y ESLint del simulador y las pruebas de pagos. Se comprobó el comando con sin-respuesta. Los escenarios reproducen resultados normalizados, sin simular la red, la firma real de DaviPay, el inventario ni su interfaz. El historial SQL se prueba aparte.
+
+La fase 4 se publicó con el commit `629aa40`.
+
+## Fase 5 · Autenticación DaviPay
+
+El usuario autorizó configurar las dos variables privadas y realizar pruebas simuladas. Se añadieron `DAVIPAY_PUBLIC_KEY` y `DAVIPAY_PRIVATE_KEY` vacías en `.env_example`. En `modules/payments/adapters/davipay/`, `server.ts` aísla las credenciales y `auth.ts` implementa el [login oficial de Apify](https://docs.davipay.com/docs/checkout-implementacion). El checkout no invoca este módulo. No se sustituyó código.
+
+Diagnóstico local sin llaves ni red desde la raíz del proyecto
+
+```powershell
+node --import tsx --test --test-reporter=spec tests/payments/davipay.test.ts
+```
+
+Pasaron 9 pruebas nuevas y 126 de regresión, TypeScript del proyecto y ESLint del módulo de pagos y sus pruebas. No se utilizó la cuenta real. El [flujo API](https://docs.davipay.com/docs/api) requiere consultar los métodos de pago después de autenticarse. Antes de conectar, confirmar el entorno, las credenciales de prueba y el contrato de consulta. Un login correcto por sí solo no verifica esas capacidades. Esperar autorización para cualquier conexión real.
+
+Posteriormente se autorizaron la autenticación real y las consultas de solo lectura a [Apify](https://api.epayco.co/). Login y tres consultas respondieron HTTP 200. El catálogo de transacciones devolvió 49 métodos. PSE incluyó NEQUI (1507) entre 52 entidades con código positivo. Resolver siempre el código desde la lista vigente. Los entornos enumerados fueron En Pruebas (1) y Producción (2). Estos catálogos no acreditan habilitación por cuenta ni seleccionan el modo de cobro. No se iniciaron pagos. La [guía 3DS](https://docs.davipay.com/docs/technical-documentation-template) indica solicitar la configuración 75 después de implementar.
+
+La respuesta de autenticación y los metadatos del token no mostraron un indicador explícito de 3DS. Su ausencia no confirma que esté desactivado. Sigue pendiente verificar con DaviPay la configuración 75 del comercio. El usuario autorizó cerrar esta fase con estas comprobaciones pendientes.
 
 ## Decisiones del usuario
 

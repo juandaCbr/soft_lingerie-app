@@ -1,3 +1,6 @@
+// Fase 14.1. Activar solo simulaciones locales en el proceso de pruebas, sin leer .env.
+import { enableLocalSimulation } from './simulation-mode';
+enableLocalSimulation();
 // Fase 6. Pruebas locales del catálogo y la creación PSE sin llaves, solicitudes reales ni datos personales.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,6 +15,21 @@ const payer = { bank:'1234', docType:'CC', docNumber:'12345678', name:'Persona',
 const options = { merchantId:'demo', urlResponse:'https://example.test/volver', urlConfirmation:'https://example.test/confirmar',
   bankOrigins:['https://bank.example.test'], banks:async () => [{code:'1234',name:'NEQUI'}] };
 const data = { factura:'intento', moneda:'COP', valor:75000, estado:'Pendiente', urlbanco:'https://bank.example.test/pse' };
+
+test('PSE vuelve a comprobar la habilitación después de consultar el catálogo', async () => {
+  let calls = 0;
+  const creator = pseTestCreator({ ...options, async banks() {
+    process.env.DAVIPAY_PAYMENT_MODE = 'disabled';
+    return options.banks();
+  }, simulate: async () => calls++ });
+  try {
+    await assert.rejects(creator.createPayment(attempt, payer), /deshabilitada/);
+    await assert.rejects(creator.getPaymentMethods(), /deshabilitada/);
+    assert.equal(calls, 0);
+  } finally {
+    process.env.DAVIPAY_PAYMENT_MODE = 'simulation';
+  }
+});
 
 test('PSE lista Nequi con el código vigente sin exponer campos extra', async () => {
   const banks = await listPseBanks('demo',async (url,init) => {

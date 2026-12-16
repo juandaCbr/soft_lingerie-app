@@ -1,3 +1,6 @@
+// Fase 14.1. Activar solo simulaciones locales en el proceso de pruebas, sin leer .env.
+import { enableLocalSimulation } from './simulation-mode';
+enableLocalSimulation();
 // Fase 8. Pruebas con node:test y el adaptador local. Solo marcadores ficticios, sin SDK ni red.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -130,6 +133,18 @@ test('bloquea cuenta, método, proveedor y ambiente ajenos', async () => {
     await assert.rejects(card.createPayment({ ...attempt, ...change }, input));
   }
   assert.equal(requests.length, 0);
+});
+
+test('deshabilitar el modo después de tokenizar impide iniciar la tarjeta', async () => {
+  const { card, requests, start } = fixture();
+  try {
+    delete process.env.DAVIPAY_PAYMENT_MODE;
+    assert.throws(() => card.tokenize('success'), /deshabilitada/);
+    await assert.rejects(start(), /deshabilitada/);
+    assert.equal(requests.length, 0);
+  } finally {
+    process.env.DAVIPAY_PAYMENT_MODE = 'simulation';
+  }
 });
 
 test('en producción no tokeniza, crea ni abre desafíos', async () => {

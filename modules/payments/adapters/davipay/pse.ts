@@ -1,3 +1,5 @@
+// Fase 14.1. La política privada exige simulación explícita antes de usar callbacks locales.
+import { assertSimulation } from './policy';
 // Fase 6. Preparación PSE de prueba. El transporte se inyecta y permanece desconectado de la tienda.
 import { isIP } from 'node:net';
 import type { PaymentCreator } from '../../contracts/provider';
@@ -35,8 +37,12 @@ function parseRedirect(raw: unknown, invoice: string, pesos: number, origins: re
 
 export function pseTestCreator(options: Options): PaymentCreator<Payer> {
   return {
-    async getPaymentMethods() { return ['PSE']; },
+    // LEGACY-WOMPI | FASE 14 | INICIO · 14.1. Comprobar la política también al listar. Ver policy.test.ts.
+    // async getPaymentMethods() { return ['PSE']; },
+    // LEGACY-WOMPI | FASE 14 | FIN
+    async getPaymentMethods() { assertSimulation(); return ['PSE']; },
     async createPayment(attempt, payer) {
+      assertSimulation();
       const { provider, merchantId, environment, attemptReference } = attempt;
       if (process.env.NODE_ENV === 'production' || environment !== 'test' || provider !== 'davipay' ||
           !merchantId.trim() || merchantId !== options.merchantId || attempt.method !== 'PSE' ||
@@ -52,6 +58,8 @@ export function pseTestCreator(options: Options): PaymentCreator<Payer> {
       }
       // Nequi es una entidad del catálogo. Revalidar la selección antes de crear el intento externo.
       if (!(await options.banks()).some(item => item.code === bank)) throw new Error('Banco PSE no disponible.');
+      // El entorno puede cambiar mientras se resuelve el catálogo.
+      assertSimulation();
       const base = { provider, merchantId, environment, attemptReference, amount };
       try {
         const raw = await options.simulate('/payment/process/pse', {

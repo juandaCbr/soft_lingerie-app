@@ -1,3 +1,6 @@
+// Fase 14.1. Activar solo simulaciones locales en el proceso de pruebas, sin leer .env.
+import { enableLocalSimulation } from './simulation-mode';
+enableLocalSimulation();
 // Fase 7. Contrato DaviPlata con datos sintéticos y callbacks locales. Nunca se consulta el banco.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -85,6 +88,18 @@ test('un desafío ajeno, vacío o cerrado no confirma', async () => {
   bank.dispose();
   await assert.rejects(bank.confirmOtp(id,'001234'));
   assert.equal(counts().confirmations,0);
+});
+
+test('deshabilitar el modo durante el desafío impide confirmar el código', async () => {
+  const { bank, start, counts } = fixture();
+  const id = await start();
+  try {
+    process.env.DAVIPAY_PAYMENT_MODE = 'live';
+    await assert.rejects(bank.confirmOtp(id, '001234'), /deshabilitada/);
+    assert.equal(counts().confirmations, 0);
+  } finally {
+    process.env.DAVIPAY_PAYMENT_MODE = 'simulation';
+  }
 });
 
 test('bloquea ambiente real, comercio ajeno y conversiones con pérdida', async () => {

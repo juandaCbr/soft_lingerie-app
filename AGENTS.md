@@ -1,4 +1,4 @@
-<!-- Fases 0 y 1. Guía del repositorio para agentes y punto de entrada a la migración de pagos. -->
+<!-- Fase 14.1. Guía del repositorio y entrada a la migración. Consultar solo el detalle necesario. -->
 
 # AGENTS.md — Soft Lingerie App
 
@@ -6,7 +6,7 @@ Tienda de lencería de Valledupar, Colombia. Catálogo público, carrito de invi
 
 ## Migración de pagos
 
-Antes de tocar el checkout, consultar [seguimiento y acuerdos](docs/payments/migration-progress.md), [auditoría inicial](docs/payments/README.md) y [arquitectura y contratos](docs/payments/architecture.md). El núcleo de fase 1 está en `modules/payments/core`, aislado del checkout vigente y libre de SDK, credenciales, Next.js y Supabase. Los adaptadores dependerán de `modules/payments/contracts`.
+Para retomar pagos leer [estado y acuerdos](docs/payments/migration-progress.md). Consultar los demás documentos enlazados solo si la tarea lo requiere. Mostrar salidas mínimas.
 
 - Ejecutar solo la fase autorizada. Consultar decisiones clave y datos faltantes. Completar las pruebas y esperar aprobación expresa para avanzar, crear commits, subir cambios, aplicar migraciones o intervenir en producción.
 - Abrir cada archivo nuevo o modificado con una cabecera en español que indique propósito, responsabilidad, dependencias, fase y precauciones relevantes. Comentar las decisiones importantes.
@@ -50,7 +50,7 @@ El alias `@/` apunta a la raíz. Preferir Server Components y usar `"use client"
 | Paginación de admin   | `components/admin/AdminPaginationBar.tsx`, `app/hooks/useAdminListPagination.ts`                                                                                                                       |
 | Infraestructura       | `app/api/` (Route Handlers), `app/lib/` (helpers), `proxy.ts` (sesión y admin), `app/uploads/[[...path]]/` (imágenes locales)                                                                          |
 
-`app/layout.tsx` monta Navbar, Footer y CartProvider, carga el widget Wompi (`checkout.wompi.co/widget.js`, `beforeInteractive`) y define metadata global, Open Graph y `metadataBase`. Home y catálogo usan ISR de 60 s. Tras cambios en admin, llamar a `POST /api/admin/revalidate-display`. El sitemap incluye productos activos (`app/sitemap.ts`), `app/robots.ts` define robots y la home incluye JSON-LD Organization y WebSite. La UI usa fondo `#fdf8f6`, acento `#4a1d44`, Inter y Playfair Display (`--font-playfair`), bordes redondeados, sombras suaves y navbar fijo con compensación `pt-16 md:pt-20`.
+`app/layout.tsx` monta Navbar, Footer y CartProvider y define metadata global, Open Graph y `metadataBase`. Home y catálogo usan ISR de 60 s. Tras cambios en admin, llamar a `POST /api/admin/revalidate-display`. El sitemap incluye productos activos (`app/sitemap.ts`), `app/robots.ts` define robots y la home incluye JSON-LD Organization y WebSite. La UI usa fondo `#fdf8f6`, acento `#4a1d44`, Inter y Playfair Display (`--font-playfair`), bordes redondeados, sombras suaves y navbar fijo con compensación `pt-16 md:pt-20`. Los scripts de Wompi se cargan en `app/checkout/page.tsx` con `afterInteractive`.
 
 ## Supabase y acceso
 

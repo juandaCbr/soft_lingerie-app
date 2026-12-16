@@ -1,3 +1,5 @@
+// Fase 14.1. La política privada exige simulación explícita antes de usar callbacks locales.
+import { assertSimulation as assertTest } from './policy';
 /**
  * Fase 8. Simula tokenización y desafío 3DS con Node y los contratos del motor.
  * Una instancia por intento. Sin tarjeta, SDK, credenciales, persistencia ni transporte HTTP.
@@ -19,9 +21,11 @@ type Simulation = {
   }): Promise<unknown>;
 };
 
-function assertTest() {
-  if (process.env.NODE_ENV === 'production') throw new Error('Simulación de tarjeta bloqueada en producción.');
-}
+// LEGACY-WOMPI | FASE 14 | INICIO · 14.1. Sustituir el control parcial por la política común, ver policy.test.ts.
+// function assertTest() {
+//   if (process.env.NODE_ENV === 'production') throw new Error('Simulación de tarjeta bloqueada en producción.');
+// }
+// LEGACY-WOMPI | FASE 14 | FIN
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};

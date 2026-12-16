@@ -1,3 +1,6 @@
+// Fase 14.1. Activar solo simulaciones locales en el proceso de pruebas, sin leer .env.
+import { enableLocalSimulation } from './simulation-mode';
+enableLocalSimulation();
 // Fase 13. Integra tarjeta, 3DS y avisos concurrentes en PGlite sin datos de tarjeta ni SDK.
 import { cardTestCreator } from '../../modules/payments/adapters/davipay/card';
 /**

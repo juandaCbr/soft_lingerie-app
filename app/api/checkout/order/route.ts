@@ -1,3 +1,5 @@
+// Fase 14.8. Bloquear el flujo Wompi antes de consultar Supabase si el selector privado indica simulación o error.
+import { guardWompi } from '@/modules/payments/server/checkout-provider';
 // Fase 3. Valida envío y catálogo, guarda el pedido y firma la versión persistida con la clave de la tienda.
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
@@ -16,6 +18,8 @@ import { normalizeNombreCliente, validarNombreCompleto } from '@/app/lib/utils';
 import { maintenancePurchaseGuard } from '@/app/lib/maintenance';
 
 export async function POST(req: Request) {
+  const blocked = guardWompi(req);
+  if (blocked) return blocked;
   const maintenance = await maintenancePurchaseGuard();
   if (maintenance) return maintenance;
   if (!validPaymentOrigin(req)) return NextResponse.json({ error: 'Origen no permitido' }, { status: 403 });

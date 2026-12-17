@@ -1,3 +1,5 @@
+// Fase 14.8. Bloquear el flujo Wompi antes de consultar Supabase si el selector privado indica simulación o error.
+import { guardWompi } from '@/modules/payments/server/checkout-provider';
 // Fase 3. Revalida la sesión, el catálogo y las tallas antes de solicitar un pago a Wompi.
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
@@ -22,6 +24,8 @@ const supabaseAdmin = createClient(
 );
 
 export async function POST(req: Request) {
+  const blocked = guardWompi(req);
+  if (blocked) return blocked;
   const maintenance = await maintenancePurchaseGuard();
   if (maintenance) return maintenance;
   if (!validPaymentOrigin(req)) return NextResponse.json({ error: 'Origen no permitido' }, { status: 403 });

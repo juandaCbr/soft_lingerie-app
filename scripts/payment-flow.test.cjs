@@ -1,3 +1,4 @@
+// Fase 14.8. Probar el selector privado con el arnés local y sin servicios externos.
 // Fase 14.5. Prueba tarjeta con sesión real del servidor y adaptador local del arnés. Sin red ni credenciales reales.
 // Fase 14. Simula la eliminación administrativa concurrente con dobles de sesión y Supabase sin red.
 // Fase 3. Pruebas aisladas de sesión, inventario y rutas de pago con Supabase y proveedor simulados.
@@ -481,5 +482,40 @@ test('14.5 comunicación perdida o evidencia incompatible requiere consulta sin 
     assert.deepEqual(await f.send(), result);
     assert.equal(f.count(), 1);
     assert.deepEqual(f.state.logs, []);
+  }
+});
+
+const localEnv = { NODE_ENV:'development', NEXT_PUBLIC_SITE_URL:'http://localhost:3000',
+  PAYMENT_PROVIDER:'davipay', DAVIPAY_PAYMENT_MODE:'simulation' };
+const localRequest = (headers = {}) => new Request('http://localhost:3000/checkout', {headers});
+test('14.8 la simulación local no llega a Wompi ni a la base de la tienda', async () => {
+  const {load,state} = harness({env:localEnv});
+  const get = load('app/api/checkout/provider/route.ts').GET;
+  const response = await get(localRequest());
+  assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  assert.deepEqual(await response.json(),{provider:'davipay',simulation:true});
+  const html = await (await get(localRequest({accept:'text/html'}))).text();
+  assert.match(html,/Simulación local/);
+  assert.doesNotMatch(html,/script|supabase|private-test|<form/i);
+  for (const path of ['app/api/checkout/order/route.ts','app/api/pagos/route.ts']) {
+    assert.equal((await load(path).POST(localRequest())).status,403);
+  }
+  assert.deepEqual(state.calls,[]);
+  assert.deepEqual(state.writes,[]);
+  assert.deepEqual(state.rpcs,[]);
+});
+test('14.8 solo acepta configuración local explícita y nunca cambia automáticamente a Wompi', () => {
+  function select(env, req = localRequest()) {
+    return harness({env}).load('modules/payments/server/checkout-provider.ts').checkoutProvider(req);
+  }
+  assert.equal(select({}),'wompi');
+  assert.equal(select({...localEnv,PAYMENT_PROVIDER:'wompi'}),'wompi');
+  for (const patch of [{PAYMENT_PROVIDER:''},{PAYMENT_PROVIDER:'otro'},{NODE_ENV:'production'},
+    {NEXT_PHASE:'phase-production-build'},{DAVIPAY_PAYMENT_MODE:'disabled'},
+    {DAVIPAY_PAYMENT_MODE:'live'},{NEXT_PUBLIC_SITE_URL:'https://tienda.example'}]) {
+    assert.equal(select({...localEnv,...patch}),'blocked');
+  }
+  for (const headers of [{host:'tienda.example'},{origin:'https://tienda.example'}]) {
+    assert.equal(select(localEnv,localRequest(headers)),'blocked');
   }
 });

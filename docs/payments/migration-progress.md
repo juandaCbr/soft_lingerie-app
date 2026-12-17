@@ -1,9 +1,17 @@
-<!-- Fase 14.7. Resumen de la migración y pruebas locales. Depende de Git y la guía de DaviPay. No habilitar cobros. -->
+<!-- Fase 14.8. Resumen de la migración y pruebas locales. Depende de Git y la guía de DaviPay. No habilitar cobros. -->
 # Soft Lingerie · Wompi a DaviPay
 
-**Estado al 16 de diciembre de 2026.** Rama `feature/migracion-pagos-davipay`. Fases 0–14.6 publicadas hasta `8e10465`. La fase 14 fue auditoría, sin retirar Wompi. Fase 14.7 de prueba integral local implementada, pendiente de autorización para commit y push. Revisar `git status -sb` y `git log -1 --oneline`. Incluir archivos nuevos, nunca el .env privado.
+**Estado al 17 de diciembre de 2026.** Rama `feature/migracion-pagos-davipay`. Fases 0–14.7 publicadas hasta `80388fe`. La fase 14 fue auditoría, sin retirar Wompi. Fase 14.8 implementada localmente, pendiente de autorización para commit y push. Revisar `git status -sb` y `git log -1 --oneline`. Incluir archivos nuevos, nunca el .env privado.
 
-**Siguiente decisión.** Esperar autorización para publicar 14.7. Verificar coincidencia local/remota antes de solicitar la siguiente fase. El despliegue (15) sigue bloqueado. No activar pagos, cambiar el dashboard, aplicar SQL remoto ni intervenir en producción. Solo consultas de lectura autorizadas. Una fase por vez, consultar decisiones clave y conservar código anterior según AGENTS.md.
+**Siguiente decisión.** Publicar 14.8 solo con autorización. Solicitar autorización independiente para 14.9 (formulario en checkout aislado). No usar backup_completo dentro del mismo proyecto para pruebas de escritura. Verificar coincidencia local/remota antes de solicitar la siguiente fase. El despliegue (15) sigue bloqueado. No activar pagos, cambiar el dashboard, aplicar SQL remoto ni intervenir en producción. Solo consultas de lectura autorizadas. Una fase por vez, consultar decisiones clave y conservar código anterior según AGENTS.md.
+
+## Selector local
+
+14.8. PAYMENT_PROVIDER=wompi por defecto. Con PAYMENT_PROVIDER=davipay y DAVIPAY_PAYMENT_MODE=simulation en desarrollo o pruebas, usar el origen local exacto de NEXT_PUBLIC_SITE_URL. Reiniciar Next tras cambios. GET /api/checkout/provider muestra la selección. /checkout muestra temporalmente el estado, sin formulario. Las rutas Wompi y la escritura de pedidos del checkout anterior quedan bloqueadas. La configuración inválida de DaviPay no deriva a Wompi. No cambiar a Wompi para ensayar compras con la base alojada.
+
+**Arranque aislado en Windows con PostgreSQL 17.** Desde la raíz ejecutar `node scripts/davipay-local.mjs` con el puerto 3000 libre y sin otro servidor Next en este repositorio. Abrir http://127.0.0.1:3000/checkout. El lanzador admite únicamente GET del checkout y del estado. Sustituye las credenciales en el proceso, inicia PostgreSQL en loopback y prepara 2 productos, 12 unidades y 1 pedido ficticio de $41.000 COP incluido envío local. El estado consulta los conteos mediante psql. Ctrl+C detiene los servicios y descarta los datos. Para verificación automática usar `node scripts/davipay-local.mjs --check` (puertos temporales y prueba de desconexión). No se admite pago desde la pantalla de diagnóstico.
+
+Con `npm run dev` el Supabase configurado es remoto. El selector no aísla catálogo, carrito autenticado ni administración. No se modificó .env ni se accedió a datos remotos. Pasaron 117 pruebas de scripts, historial y admin, tsc, ESLint y comprobaciones en Next con localhost y 127.0.0.1 en puerto temporal.
 
 ## Seguridad y soporte
 

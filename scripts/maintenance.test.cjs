@@ -1,3 +1,4 @@
+// Fase 14.8. Simular configuración local de pagos y verificar el proxy sin tráfico externo.
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -11,6 +12,7 @@ function harness(options = {}) {
     auth: { ok: true }, user: null, admin: false, ...options };
   const cache = new Map();
   const env = { NEXT_PUBLIC_SUPABASE_URL: 'https://db.example', NEXT_PUBLIC_SUPABASE_ANON_KEY: 'public', SUPABASE_SERVICE_ROLE_KEY: 'private', NEXT_PUBLIC_SITE_URL: 'https://tienda.example' };
+  Object.assign(env, options.env);
   const db = { from(table) {
     let update;
     const query = new Proxy({}, { get(_, method) {
@@ -193,4 +195,23 @@ test('las cookies renovadas se conservan al redirigir al login durante mantenimi
   const response = await h.load('proxy.ts').proxy(pageRequest('/admin', true));
   assert.equal(response.headers.get('location'), 'https://tienda.example/login');
   assert.equal(response.cookies.getAll()[0].value, 'refreshed');
+});
+
+test('14.8 el proxy aísla el checkout simulado antes de cualquier lectura de Supabase', async () => {
+  const h = harness({env:{ NODE_ENV:'development', PAYMENT_PROVIDER:'davipay',
+    DAVIPAY_PAYMENT_MODE:'simulation', NEXT_PUBLIC_SITE_URL:'http://localhost:3000' }});
+  const {proxy} = h.load('proxy.ts');
+  const run = pathname => {
+    const req = new Request('http://localhost:3000'+pathname);
+    req.nextUrl = new URL(req.url);
+    return proxy(req);
+  };
+  const checkout = await run('/checkout?provider=wompi');
+  assert.equal(checkout.status,307);
+  assert.equal(checkout.headers.get('location'),'http://localhost:3000/api/checkout/provider');
+  assert.equal((await run('/api/checkout/provider')).status,200);
+  for (const path of ['/api/pagos','/api/checkout/order','/api/wompi/status','/api/wompi/confirm',
+    '/api/wompi/acceptance','/api/wompi/webhook']) assert.equal((await run(path)).status,403);
+  assert.equal(h.state.reads,0);
+  assert.equal(h.state.authReads,0);
 });

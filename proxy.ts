@@ -1,3 +1,5 @@
+// Fase 14.8. Consultar el selector privado antes del checkout. La simulación nunca abre Wompi ni consulta mantenimiento remoto.
+import { checkoutProvider, guardWompi } from '@/modules/payments/server/checkout-provider';
 /**
  * Next.js 16: convención `proxy.ts` (sustituye `middleware.ts` deprecado).
  * Supabase SSR: cookies con `getAll`/`setAll` (la API `get`/`set`/`remove` está deprecada en @supabase/ssr).
@@ -10,6 +12,16 @@ import { isMaintenancePublicPage } from '@/app/lib/maintenance-paths';
 
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
+  if (/^\/api\/(?:wompi(?:\/|$)|pagos\/?$|checkout\/order\/?$)/.test(pathname)) {
+    const blocked = guardWompi(request);
+    if (blocked) return blocked;
+  }
+  if (/^\/checkout\/?$/.test(pathname) && checkoutProvider(request) !== 'wompi') {
+    // Hasta integrar la interfaz, mostrar el estado local sin renderizar scripts del checkout anterior.
+    const response = NextResponse.redirect(new URL('/api/checkout/provider', request.url), 307);
+    response.headers.set('Cache-Control', 'private, no-store');
+    return response;
+  }
   const adminRoute = pathname === '/admin' || pathname.startsWith('/admin/');
   // El panel conserva su autenticación; ser admin no permite saltarse la pausa en páginas públicas.
   if (!adminRoute) {

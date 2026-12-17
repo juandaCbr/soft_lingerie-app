@@ -1,3 +1,4 @@
+// SC1. Separar la clave de consulta del identificador firmado de DaviPay. Nunca inferir el estado del retorno.
 // SC1. Contrastar referencias y estados del proveedor. Un error HTTP o lógico nunca habilita otro pago.
 // Smart Checkout SC1. Adaptador de sesiones y comprobación independiente en ePayco.
 // Usa autenticación Apify y COP del motor. No registrar respuestas, llaves ni sesiones.
@@ -40,7 +41,7 @@ export function signedNotice(config:SmartConfig, fields:URLSearchParams) {
   const hash = createHash('sha256').update([config.merchantId,config.signingKey,ref,tx,amount,'COP'].join('^')).digest();
   if (!timingSafeEqual(hash,Buffer.from(signature,'hex'))) return null;
   const lookup = get('ref_payco');
-  return {ref,lookup:validPayco(lookup) ? lookup : ref,tx,invoice,amount:Number(amount)};
+  return {paymentRef:ref,lookup:validPayco(lookup) ? lookup : ref,tx,invoice,amount:Number(amount)};
 }
 
 // No aceptar estados contradictorios aunque uno de los campos indique éxito.
@@ -59,10 +60,24 @@ function verifiedOutcome(d: Record<string, unknown>): PaymentObservation['outcom
   return {status:label === 'Rechazada' ? 'DECLINED' : 'FAILED'};
 }
 
+// El retorno de 24 caracteres localiza la transacción. La consulta puede devolver solo
+// x_ref_payco, que identifica el pago y debe coincidir con el aviso cuando está disponible.
+function matchesReference(lookup:string, data:Record<string,unknown>, signedRef?:string):boolean {
+  const raw = data.x_ref_payco;
+  if (typeof raw !== 'string' && !(typeof raw === 'number' && Number.isSafeInteger(raw))) return false;
+  const paymentRef = String(raw);
+  if (!validPayco(paymentRef) || (signedRef != null && paymentRef !== signedRef)) return false;
+  if (paymentRef === lookup) return true;
+  if (data.ref_payco != null && data.ref_payco !== '') return data.ref_payco === lookup;
+  // Sin eco del localizador, exigir el formato observado y el identificador numérico.
+  // reconcile valida además la factura contra el pedido autorizado y el intento en Supabase.
+  return /^[a-zA-Z0-9_-]{24}$/.test(lookup) && /^\d+$/.test(paymentRef);
+}
+
 // La firma del aviso no cubre estado ni factura. Consultar siempre al proveedor antes de aprobar.
-export async function lookupSmart(config:SmartConfig, ref:string, signedRef?:string):Promise<PaymentObservation> {
-  if (!validPayco(ref)) throw Error('Referencia inválida');
-  const response = await fetch('https://secure.epayco.co/validation/v1/reference/'+ref,{
+export async function lookupSmart(config:SmartConfig, lookup:string, signedRef?:string):Promise<PaymentObservation> {
+  if (!validPayco(lookup)) throw Error('Referencia inválida');
+  const response = await fetch('https://secure.epayco.co/validation/v1/reference/'+lookup,{
     ...options(),headers:{Accept:'application/json','Content-Type':'application/json'}});
   if (!response.ok) throw Error('Consulta no disponible');
   const body = await response.json();
@@ -73,9 +88,7 @@ export async function lookupSmart(config:SmartConfig, ref:string, signedRef?:str
   }
   const d = body.data;
   if (!d || String(d.x_cust_id_cliente)!==config.merchantId ||
-      !validPayco(String(d.x_ref_payco??'')) ||
-      (signedRef != null && String(d.x_ref_payco)!==signedRef) ||
-      (String(d.x_ref_payco)!==ref && String(d.ref_payco??'')!==ref) ||
+      !matchesReference(lookup,d,signedRef) ||
       !validInvoice(d.x_id_invoice) || d.x_currency_code!=='COP' ||
       String(d.x_test_request).toLowerCase()!==String(config.test) ||
       !/^[1-9]\d{0,15}(\.00?)?$/.test(String(d.x_amount)) ||

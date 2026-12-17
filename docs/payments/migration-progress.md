@@ -1,11 +1,11 @@
 <!-- SC1. Estado del retorno y confirmación con DaviPay, Supabase y Next. Conservar mantenimiento y test. -->
 # Soft Lingerie · DaviPay Smart Checkout
 
-**17 de diciembre de 2026.** El propietario aplicó SC1-supabase.sql y desplegó 60b6d66 en Contabo desde feature/davipay-smart-checkout. DAVIPAY_ADMIN_PREVIEW=true permite probar en mantenimiento con sesión de administrador y DAVIPAY_PAYMENT_MODE=test. Verificados acceso, formulario y sesión. Wompi descartado. No repetir la instalación ni ejecutar el deploy.sh que clona main.
+**17 de diciembre de 2026.** El propietario aplicó SC1-supabase.sql y desplegó bf6d8a5 en Contabo desde feature/davipay-smart-checkout. DAVIPAY_ADMIN_PREVIEW=true permite probar en mantenimiento con sesión de administrador y DAVIPAY_PAYMENT_MODE=test. Verificados acceso, formulario y sesión. Wompi descartado. No repetir la instalación ni ejecutar el deploy.sh que clona main.
 
 **Incidente de prueba.** El proveedor mostró rechazo 04 para $7.500. El GET de confirmación llegó con x_ref_payco y sin ref_payco. La consulta independiente devolvió HTTP 200 con status=false y sin evidencia de transacción. El webhook respondió 503. Intento CREATED, venta pendiente y stock intacto según diagnóstico. No forzar un rechazo ni repetir el cobro. No compartir URLs, firmas ni registros crudos de Nginx.
 
-**Cambios locales pendientes de autorización.** El retorno intenta verificar la referencia y puede recuperar el último resultado verificado del mismo pedido. Cinco consultas automáticas por retorno. Una consulta fallida no autoriza aprobar ni reintentar. El rechazo o fallo confirmado permite crear otra sesión para ese pedido mediante la RPC existente. Validación local con dobles y Edge sin red. Falta comprobar el formato de una consulta exitosa real y el retorno del navegador. No atribuir el error del proveedor a una causa aún no verificada. Desactivar la vista administrativa al terminar. Commit, push, despliegue y apertura requieren autorización expresa.
+**SC1 · Referencias separadas.** En el VPS la consulta del retorno de 24 caracteres recuperó el rechazo de prueba. La respuesta identificó el pago con el x_ref_payco de 9 caracteres del aviso. Coincidieron factura y transacción. Se admite el retorno sin eco del localizador y se conserva el contraste con el pedido o aviso firmado. Si solo llega el identificador corto y la consulta falla, el pedido sigue pendiente. No se ha resuelto la confirmación automática en ese caso. Sin pruebas locales por indicación del propietario. Validar en el VPS en modo test antes de considerar live.
 
 ## SC1 · Checkout alojado
 

@@ -1,3 +1,4 @@
+// SC1. Vincular la consulta de DaviPay al pedido autorizado o al aviso firmado. Fallar cerrado sin evidencia.
 // SC1. Recuperar el último intento verificado del pedido firmado. No liberar reservas por errores de consulta.
 // SC1. Coordina Smart Checkout con sesiones firmadas, catálogo, historial y aprobación atómica.
 // Solo servidor. El navegador no decide el monto, la factura, el estado ni el ambiente.
@@ -23,8 +24,9 @@ const provider = 'davipay-smart';
 const pending = () => json({ok:false,status:'PENDING'},202);
 
 // La respuesta firmada identifica la transacción. El estado se lee por un canal independiente.
-async function reconcile(db:DB,config:SmartConfig,ref:string,order?:string,notice?:NonNullable<ReturnType<typeof signedNotice>>) {
-  const evidence = await lookupSmart(config,ref,notice?.ref);
+async function reconcile(db:DB,config:SmartConfig,lookup:string,order?:string,notice?:NonNullable<ReturnType<typeof signedNotice>>) {
+  if (!order && !notice) throw Error('Falta el pedido o el aviso firmado');
+  const evidence = await lookupSmart(config,lookup,notice?.paymentRef);
   const invoice = evidence.attemptReference;
   if (notice && (notice.invoice!==invoice || notice.tx!==evidence.transactionId || notice.amount!==evidence.amount.pesos)) throw Error();
   const {data:t,error} = await db.from('transacciones_pago')

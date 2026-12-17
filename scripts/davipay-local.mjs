@@ -1,4 +1,6 @@
-// Fase 14.9. Servir el formulario React solo tras comprobar el selector y la base temporal. Sin POST ni cobros.
+// Fase 14.10. Cargar el simulador con esbuild solo en Node. POST limitado al mismo origen, sin cobros ni escrituras.
+import {build} from 'esbuild';
+import {createRequire} from 'node:module';
 import { checkoutDocument } from './davipay-checkout.mjs';
 // Fase 14.8. Arranque aislado de Next y PostgreSQL 17 en Windows. Solo localhost.
 // Cada ejecución crea su propio clúster. Sin restaurar copias, usar Supabase ni publicar llaves.
@@ -32,10 +34,34 @@ const file = name => readFileSync(join(scripts,name),'utf8');
 let pgPort;
 let started = false;
 let app;
-let handler, renderCheckout;
+let handler, renderCheckout, simulate;
+async function handleSimulation(req,res,origin) {
+  res.setHeader('Cache-Control','no-store');
+  if (!simulate || req.headers.origin!==origin || req.headers['content-type']!=='application/json') {
+    return res.writeHead(403).end();
+  }
+  try {
+    let body = '';
+    for await (const chunk of req) {
+      if (body.length+chunk.length>512) return res.writeHead(413).end();
+      body+=chunk;
+    }
+    const status = await fetch(origin+'/api/checkout/provider',{redirect:'error',signal:AbortSignal.timeout(8000)});
+    const state = await status.json();
+    if (!status.ok || state.provider!=='davipay' || !state.simulation || !state.database) return res.writeHead(503).end();
+    const result = await simulate(JSON.parse(body));
+    res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(result));
+  } catch {
+    res.writeHead(400).end();
+  }
+}
 let stopping = false;
 const server = createServer((req,res) => {
-  // Ninguna ruta de administración, catálogo, carrito o cobro está disponible en esta fase.
+  const address = host+':'+server.address().port;
+  if (req.headers.host===address && req.method==='POST' && req.url==='/simulation') {
+    return handleSimulation(req,res,'http://'+address);
+  }
+  // El resto de las rutas conserva el aislamiento de 14.8.
   if (req.headers.host !== host+':'+server.address().port || req.method !== 'GET' ||
       !['/checkout','/api/checkout/provider'].includes(req.url)) {
     res.writeHead(403).end('Ruta fuera de la simulación local.');
@@ -134,6 +160,9 @@ try {
     'quantity',(v.detalle_compra->0->>'quantity')::int) from ventas_realizadas v
     join productos p on p.id=(v.detalle_compra->0->>'id')::int
     where v.referencia_pedido='SOFT-1796396400000-local'`,'service_role'));
+  const modulePath = join(root,'simulator.cjs');
+  await build({entryPoints:['scripts/davipay-simulation.ts'],bundle:true,platform:'node',outfile:modulePath});
+  simulate = createRequire(import.meta.url)(modulePath).localSimulation(item.precio*item.quantity);
   renderCheckout = await checkoutDocument(item);
   const page = await fetch(origin+'/checkout',{headers:{accept:'text/html'}});
   // LEGACY-WOMPI | FASE 14.9 | INICIO · La pantalla de estado se conserva en /api/checkout/provider.
@@ -142,6 +171,8 @@ try {
   assert.equal(page.status,200);
   assert.match(await page.text(),/Conjunto de prueba/);
   assert.match(page.headers.get('content-security-policy'),/form-action 'none'/);
+  assert.equal((await fetch(origin+'/simulation',{method:'POST',headers:{'Content-Type':'application/json',
+    Origin:'https://example.invalid'},body:'{}'})).status,403);
   if (process.argv.includes('--browser-check') && check) {
     const { verifyCheckout } = await import('../tests/payments/preview/local-checkout.mjs');
     await verifyCheckout(origin);

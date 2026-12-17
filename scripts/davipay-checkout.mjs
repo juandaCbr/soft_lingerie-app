@@ -1,5 +1,5 @@
-﻿// Fase 14.9. Empaqueta React y Tailwind en memoria para el proceso local.
-// Solo el artículo ficticio se incluye en la página. CSP sin red, navegación de formularios ni SDK externos.
+// Fase 14.10. Empaqueta React y Tailwind en memoria para el proceso local.
+// Solo el artículo ficticio se incluye en la página. CSP restringida al simulador del mismo origen, sin SDK externos.
 import { build } from 'esbuild';
 import { readFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
@@ -20,7 +20,7 @@ export async function checkoutDocument(item) {
   return res => {
     const nonce = randomBytes(24).toString('base64');
     res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
-      'Content-Security-Policy':`default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; img-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`});
+      'Content-Security-Policy':`default-src 'none'; connect-src 'self'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; img-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`});
     res.end(`<!doctype html><html lang="es-CO"><head><meta charset="utf-8">
       <meta name="viewport" content="width=device-width, initial-scale=1">
       <title>Finalizar compra · Soft Lingerie · Prueba DaviPay</title>

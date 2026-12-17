@@ -1,4 +1,5 @@
-﻿// Fase 14.9. Prueba el lanzador con Edge y Playwright Core temporal. Solo navegación local y datos ficticios.
+// Fase 14.10. Verificar los cuatro flujos en Edge. Solo POST al simulador y sin datos del comprador.
+// Fase 14.9. Prueba el lanzador con Edge y Playwright Core temporal. Solo navegación local y datos ficticios.
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {tmpdir} from 'node:os';
@@ -13,11 +14,19 @@ export async function verifyCheckout(origin) {
       const page = await browser.newPage({viewport:{width,height:880},serviceWorkers:'block'});
       page.setDefaultTimeout(5000);
       const errors = [];
+      const channels = [];
       page.on('pageerror',e=>errors.push(e.name));
       page.on('console',msg=>{if(msg.type()==='error')errors.push(msg.text().slice(0,90));});
       await page.route('**/*',route=>{
         const req = route.request();
         if (req.url()===origin+'/checkout' && req.method()==='GET') return route.continue();
+        if (req.url()===origin+'/simulation' && req.method()==='POST') {
+          const data = req.postDataJSON();
+          if (data.op==='start') channels.push(data.channel);
+          const keys = data.op==='start' ? ['channel','id','op','scenario','shipping'] : ['id','op'];
+          if (Object.keys(data).sort().join()!==keys.join()) errors.push('Campos no permitidos');
+          return route.continue();
+        }
         errors.push('Solicitud fuera de la página');
         return route.abort();
       });
@@ -51,13 +60,42 @@ export async function verifyCheckout(origin) {
       await page.getByRole('status').waitFor();
       await button('Editar datos de pago').click();
       assert.equal(await card.nth(2).inputValue(),'');
+      async function simulate(scenario,action,expected) {
+        await page.getByLabel('Resultado de la simulación').selectOption(scenario);
+        await button('Simular pago de $41.000').click();
+        if (action==='Confirmar código') {
+          const otp = page.getByLabel('Código de prueba');
+          await otp.fill('000000');
+          await button(action).click();
+          assert.equal(await otp.evaluate(el=>el.validity.valid),false);
+          await otp.fill('001234');
+        }
+        await button(action).click();
+        await page.getByText(expected,{exact:true}).waitFor();
+        if (expected==='Pago pendiente') {
+          await button('Consultar estado').click();
+          await page.getByText('Pago aprobado',{exact:true}).waitFor();
+        }
+        await fits();
+        await button('Nueva prueba').click();
+      }
+      values[2]='4242424242424242';
+      for (const [i,value] of values.entries()) await card.nth(i).fill(value);
+      await button('Validar tarjeta').click();
+      await simulate('aprobado','Autorizar con 3DS','Pago aprobado');
       await button('PSE / Nequi').click();
       await page.getByLabel('Entidad financiera').selectOption('Nequi');
       await button('Validar datos').click();
       await page.getByRole('status').waitFor();
+      await simulate('rechazado','Aceptar en Nequi','Pago rechazado');
+      await page.getByLabel('Entidad financiera').selectOption('Banco de prueba');
+      await button('Validar datos').click();
+      await simulate('espera','Autorizar en el banco','Pago pendiente');
       await button('DaviPlata').click();
       await button('Validar datos').click();
       await page.getByRole('status').waitFor();
+      await simulate('sin-respuesta','Confirmar código','Pago pendiente');
+      assert.deepEqual(channels,['CARD','NEQUI','PSE','DAVIPLATA']);
       assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length+document.cookie.length),0);
       assert.deepEqual(errors,[]);
       await page.close();

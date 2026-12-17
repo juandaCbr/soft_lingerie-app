@@ -1,14 +1,14 @@
-﻿/**
- * Fase 14.9. Checkout de dos pasos exclusivo del lanzador local. Usa el formulario de la tienda,
+/**
+ * Fase 14.10. Simuladores locales en /simulation. Checkout de dos pasos exclusivo del lanzador local. Usa el formulario de la tienda,
  * tarifas COP y validación de tarjeta con un doble local. Sin carrito remoto, SDK externo ni cobros.
  */
-import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ArrowLeft, Check, CreditCard, Landmark, Smartphone, ShoppingBag } from 'lucide-react';
 import { CheckoutShippingForm } from '@/components/checkout/CheckoutShippingForm';
 import type { CheckoutFormData } from '@/components/checkout/checkout-types';
 import { COLOMBIA_COMPLETA } from '@/app/lib/colombia';
-import { getCostoEnvioCheckout } from '@/app/lib/checkout-config';
+import { esCiudadEnvioLocal, getCostoEnvioCheckout } from '@/app/lib/checkout-config';
 import { normalizeDocumentoCliente, normalizeNombreCliente, validarNombreCompleto } from '@/app/lib/utils';
 import { DaviPayCardForm } from '@/modules/payments/adapters/davipay/DaviPayCardForm';
 import type { PaymentMethod } from '@/modules/payments/core/attempt';
@@ -35,26 +35,102 @@ const sdk = {
   }},
 };
 
-function Payment() {
+const labels = {
+  APPROVED:'Pago aprobado', DECLINED:'Pago rechazado', FAILED:'Error en el pago',
+  CANCELLED:'Pago cancelado', PENDING:'Pago pendiente', ACTION_REQUIRED:'Autorización de prueba',
+};
+type Result = {status:keyof typeof labels; total:number; reason?:string};
+type Channel = 'CARD'|'NEQUI'|'PSE'|'DAVIPLATA';
+const primary = 'w-full rounded-full bg-ink p-4 font-bold text-white disabled:opacity-50';
+const authorization = {
+  CARD:'Autorizar con 3DS', NEQUI:'Aceptar en Nequi', PSE:'Autorizar en el banco', DAVIPLATA:'Confirmar código',
+};
+
+function Simulation({channel,city,total,reset,lock}: {
+  channel:Channel; city:string; total:number; reset:()=>void; lock:(value:boolean)=>void;
+}) {
+  const [scenario,setScenario] = useState('aprobado');
+  const [result,setResult] = useState<Result>();
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState(false);
+  const [id] = useState(()=>crypto.randomUUID());
+  const sending = useRef(false);
+  async function send(op:'start'|'confirm'|'check') {
+    if (sending.current) return;
+    sending.current=true;
+    lock(true);
+    setBusy(true);
+    setError(false);
+    try {
+      // El servidor calcula el importe. No enviar el formulario, el código ni la tarjeta.
+      const body = op==='start' ? {id,op,channel,scenario,shipping:esCiudadEnvioLocal(city)?'local':'national'} : {id,op};
+      const response = await fetch('/simulation',{method:'POST',credentials:'omit',redirect:'error',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(12000)});
+      if (!response.ok) throw Error();
+      const next:Result = await response.json();
+      if (next.total!==total || !Object.hasOwn(labels,next.status)) throw Error();
+      setResult(next);
+    } catch {
+      setError(true);
+    } finally {
+      sending.current=false;
+      setBusy(false);
+    }
+  }
+  return <div className="grid gap-4">
+    {!result ? <>
+      <label>Resultado de la simulación<select className={control} disabled={busy||error} value={scenario}
+        onChange={event=>setScenario(event.target.value)}>
+        <option value="aprobado">Aprobado</option><option value="rechazado">Rechazado</option>
+        <option value="espera">Pendiente y luego aprobado</option><option value="sin-respuesta">Sin respuesta inicial</option>
+        <option value="cancelado">Cancelado</option><option value="error">Error</option>
+      </select></label>
+      <button className={primary} disabled={busy} onClick={()=>send('start')}>Simular pago de {money(total)}</button>
+    </> : result.status==='ACTION_REQUIRED' ? <form className="grid gap-4" onSubmit={event=>{
+      event.preventDefault(); send('confirm');
+    }}>
+      <p className="font-bold">{labels[result.status]} · {money(total)}</p>
+      {channel==='DAVIPLATA' ? <label>Código de prueba (001234)
+        <input required inputMode="numeric" autoComplete="off" className={control} pattern="001234"
+          maxLength={6} title="Usa el código de prueba 001234" /></label> :
+        <p>Confirma aquí para representar el paso por {channel==='CARD'?'3D Secure':channel==='NEQUI'?'Nequi':'el portal PSE'} sin salir de la tienda.</p>}
+      <button className={primary} disabled={busy}>{authorization[channel]}</button>
+    </form> : <>
+      <div role="status" className="rounded-2xl bg-cream p-5">
+        <h3 className="text-xl font-bold">{labels[result.status]}</h3>
+        <p>{money(result.total)} COP · Simulación sin cobro real</p>
+        {result.status==='PENDING' && <p className="mt-2">{result.reason==='VERIFICATION_REQUIRED'
+          ? 'No hubo respuesta. Verifica el intento sin volver a pagar.' : 'El pago está en proceso.'}</p>}
+      </div>
+      {result.status==='PENDING' && <button disabled={busy} className={primary} onClick={()=>send('check')}>Consultar estado</button>}
+    </>}
+    {busy && <p aria-live="polite">Procesando simulación…</p>}
+    {error && <p role="alert">No se pudo verificar la simulación. Reintenta la misma acción.</p>}
+    <button className="underline" disabled={busy} onClick={reset}>{result||error?'Nueva prueba':'Editar datos de pago'}</button>
+  </div>;
+}
+
+function Payment({city,total,lock,locked}:{city:string;total:number;lock:(value:boolean)=>void;locked:boolean}) {
+  const [nequi,setNequi] = useState(false);
   const [method,setMethod] = useState<(typeof methods)[number]['id']>('CARD');
   const [ready,setReady] = useState(false);
   return <>
     <h2 className="mb-5 text-2xl font-bold">Medio de pago</h2>
     <div className="grid grid-cols-3 gap-2" role="group" aria-label="Medios de pago">
-      {methods.map(({id,name,icon:Icon}) => <button key={id} type="button" aria-pressed={method===id}
-        onClick={() => { if (method!==id) {setReady(false); setMethod(id);} }}
+      {methods.map(({id,name,icon:Icon}) => <button key={id} type="button" disabled={locked} aria-pressed={method===id}
+        onClick={() => { if (method!==id) {setReady(false); setNequi(false); setMethod(id);} }}
         className="grid justify-items-center gap-2 rounded-2xl border border-ink/15 px-1 py-4 text-sm font-semibold aria-pressed:border-ink aria-pressed:bg-brand-accent/50">
         <Icon size={22}/>{name}</button>)}
     </div>
     <div key={method} className="mt-6 space-y-4">
-      {ready ? <p role="status" className="flex items-center gap-2 rounded-2xl bg-cream p-4">
+      {ready ? locked ? null : <p role="status" className="flex items-center gap-2 rounded-2xl bg-cream p-4">
         <Check className="shrink-0"/>Datos de prueba validados. No se realizó ningún cobro.</p>
       : method==='CARD' ? <>
         <p className="rounded-2xl bg-cream p-4 text-sm">Usa la tarjeta de prueba <strong>{example}</strong> con vencimiento 12/{new Date().getFullYear()+2} y código 123. Puedes usar Prueba Local y local@example.invalid.</p>
         <DaviPayCardForm publicKey="sim_local" sdk={sdk} wrapForm={form=>form} onToken={()=>setReady(true)}/>
       </> : <form className="grid gap-5" onSubmit={event=>{event.preventDefault();setReady(true);}}>
         {method==='PSE' ? <>
-          <label>Entidad financiera<select className={control} required defaultValue="">
+          <label>Entidad financiera<select className={control} required defaultValue="" onChange={e=>setNequi(e.target.value==="Nequi")}>
             <option value="" disabled>Elige una entidad</option><option>Nequi</option><option>Banco de prueba</option>
           </select></label>
           <label>Tipo de persona<select className={control}><option>Natural</option><option>Jurídica</option></select></label>
@@ -62,7 +138,11 @@ function Payment() {
           pattern="3[0-9]{9}" maxLength={10} defaultValue={demo.telefono} autoComplete="off"/></label>}
         <button className="rounded-full bg-ink p-4 font-bold text-white">Validar datos</button>
       </form>}
+      {/* LEGACY-WOMPI | FASE 14.10 | INICIO · El simulador incorpora la edición anterior.
       {ready && <button className="underline" onClick={()=>setReady(false)}>Editar datos de pago</button>}
+      LEGACY-WOMPI | FASE 14.10 | FIN */}
+      {ready && <Simulation channel={method==='PSE'&&nequi?'NEQUI':method} city={city} total={total}
+        lock={lock} reset={()=>{setReady(false);setNequi(false);lock(false);}}/>}
     </div>
   </>;
 }
@@ -70,6 +150,7 @@ function Payment() {
 type Item = { nombre:string; precio:number; quantity:number };
 function LocalCheckout({item}:{item:Item}) {
   const [form,setForm] = useState(demo);
+  const [locked,setLocked] = useState(false);
   const [pay,setPay] = useState(false);
   const [error,setError] = useState('');
   const shipping = getCostoEnvioCheckout(form.ciudad);
@@ -110,9 +191,9 @@ function LocalCheckout({item}:{item:Item}) {
           <span className={pay?'rounded-full bg-ink px-4 py-2 text-white':'text-brand-dark'}>2. Pago</span>
         </div>
         {pay ? <>
-          <button className="mb-5 flex items-center gap-2 text-sm underline" onClick={()=>step(false)}>
+          <button disabled={locked} className="disabled:opacity-40 mb-5 flex items-center gap-2 text-sm underline" onClick={()=>step(false)}>
             <ArrowLeft size={16}/>Editar envío</button>
-          <Payment/>
+          <Payment city={form.ciudad} total={subtotal+shipping} lock={setLocked} locked={locked}/>
         </> : <>
           <CheckoutShippingForm formData={form} ciudadesDisponibles={COLOMBIA_COMPLETA[form.departamento]}
             onFieldChange={change} onSubmit={next} loading={false} cartEmpty={false}/>

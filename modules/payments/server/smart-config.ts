@@ -1,4 +1,5 @@
-﻿// Smart Checkout SC1. Configuración privada y explícita para el checkout alojado.
+// SC1. Vista administrativa con configuración privada de prueba. Nunca habilitar en live.
+// Smart Checkout SC1. Configuración privada y explícita para el checkout alojado.
 // No reutilizar las credenciales de Wompi ni activar pagos con la configuración de simulación.
 import 'server-only';
 
@@ -23,3 +24,7 @@ export function smartConfig() {
     environment:mode as 'test'|'live' };
 }
 export type SmartConfig = NonNullable<ReturnType<typeof smartConfig>>;
+
+export function smartPreviewEnabled(): boolean {
+  return process.env.DAVIPAY_ADMIN_PREVIEW === 'true' && smartConfig()?.test === true;
+}

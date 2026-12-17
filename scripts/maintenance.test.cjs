@@ -1,3 +1,4 @@
+// SC1. Probar la pausa con sesiones y credenciales ficticias. Sin tráfico a Supabase ni a DaviPay.
 // Fase 14.8. Simular configuración local de pagos y verificar el proxy sin tráfico externo.
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { test } = require('node:test');
@@ -69,6 +70,42 @@ function pageRequest(pathname, session = false) {
   nextUrl.clone = () => new URL(nextUrl);
   return { nextUrl, url: nextUrl.href, headers: new Headers(), cookies: { getAll: () => session ? [{ name: 'sb-project-auth-token', value: 'session' }] : [], set() {} } };
 }
+
+test('SC1 solo el admin en test con permiso explícito puede navegar y comprar durante la pausa', async () => {
+  const env = { NODE_ENV:'production', PAYMENT_PROVIDER:'davipay-smart', DAVIPAY_ADMIN_PREVIEW:'true',
+    DAVIPAY_PAYMENT_MODE:'test', DAVIPAY_CUSTOMER_ID:'123', DAVIPAY_P_KEY:'demo',
+    DAVIPAY_PRIVATE_KEY:'demo', DAVIPAY_PUBLIC_KEY:'demo', CHECKOUT_SESSION_SECRET:'a'.repeat(32) };
+  for (const [admin, override, allowed] of [
+    [true, {}, true], [false, {}, false], [null, {}, false],
+    [true, { DAVIPAY_ADMIN_PREVIEW:undefined }, false],
+    [true, { DAVIPAY_PAYMENT_MODE:'live' }, false],
+    [true, { DAVIPAY_PRIVATE_KEY:'' }, false],
+    [true, { PAYMENT_PROVIDER:'blocked' }, false],
+  ]) {
+    const h = harness({ row:{mantenimiento:true}, env:{...env,...override},
+      user:admin === null ? null : { id:'demo' }, admin, refresh:true,
+      auth:admin ? {ok:true} : {ok:false,status:admin === null ? 401 : 403} });
+    const {proxy} = h.load('proxy.ts');
+    const {GET} = h.load('app/api/site-status/route.ts');
+    const {maintenancePurchaseGuard} = h.load('app/lib/maintenance.ts');
+    for (const page of ['/', '/productos','/carrito','/checkout','/gracias']) {
+      const response = await proxy(pageRequest(page, admin !== null));
+      assert.equal(response.status, allowed ? 200 : 307);
+      assert.equal(response.headers.get('cache-control'),'private, no-store');
+      if (allowed) assert.equal(response.cookies.getAll()[0].value,'refreshed');
+    }
+    assert.equal((await (await GET()).json()).enabled,!allowed);
+    assert.equal((await maintenancePurchaseGuard())?.status,allowed ? undefined : 503);
+    if (allowed) {
+      // La revocación rige incluso si otro visitante acaba de consultar el monitor.
+      h.state.admin = false;
+      h.state.auth = {ok:false,status:403};
+      assert.equal((await proxy(pageRequest('/checkout',true))).status,307);
+      assert.equal((await (await GET()).json()).enabled,true);
+      assert.equal((await maintenancePurchaseGuard()).status,503);
+    }
+  }
+});
 
 test('sin migración, la tienda conserva su funcionamiento normal', async () => {
   for (const opts of [{ row: null }, { row: null, dbError: { code: '42P01' } }, { row: null, dbError: { code: 'PGRST205' } }]) {

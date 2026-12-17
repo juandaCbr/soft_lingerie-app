@@ -1,9 +1,9 @@
-<!-- SC1. Estado de Smart Checkout y requisitos de validación. Depende de Apify, PostgreSQL y Next. No activar ni desplegar. -->
+<!-- SC1. Seguimiento de Smart Checkout y acceso de prueba. Depende de Supabase, Apify y Next. No activar live. -->
 # Soft Lingerie · DaviPay Smart Checkout
 
-**17 de diciembre de 2026.** Rama feature/davipay-smart-checkout creada desde 7f5c308 (14.12 publicada en feature/migracion-pagos-davipay). SC1 publicada en la rama en 92e1e6e. Sin SQL remoto de SC1, transacciones reales ni despliegue. Tienda en mantenimiento según el propietario. Wompi descartado para producción. El propietario ejecuta el diagnóstico del VPS contabo-vps.
+**17 de diciembre de 2026.** El propietario aplicó SC1-supabase.sql y desplegó 7ac94ec de feature/davipay-smart-checkout en Contabo. Verificó mantenimiento, tres políticas, dos triggers y ambas tablas vacías. El dominio selecciona smart y redirige /checkout a mantenimiento. El VPS autenticó las llaves y creó una sesión en Apify. Falta probar el formulario, el retorno y la confirmación. Wompi descartado. No ejecutar de nuevo la instalación ni el deploy.sh anterior que clona main.
 
-**Próximo paso.** Revisar y autorizar por separado la instalación inicial [SC1 UUID](../../scripts/sql/instalacion/SC1-supabase.sql). Integra las cuatro migraciones de pago y las restricciones de escritura de checkout en una transacción. Ensayo local con esquema simulado y 21 pruebas de PostgreSQL aprobadas. Verificar respaldo y mantenimiento antes de aplicar. Antes de activar, revisar el esquema y el entorno, comprobar un flujo autorizado con el proveedor y preparar reversión a mantenimiento. Solo con autorización expresa para cada intervención. El checkout personalizado anterior sigue en su rama.
+**Vista administrativa local pendiente de publicación.** Con autorización para desplegar, añadir DAVIPAY_ADMIN_PREVIEW=true solo en servidor con PAYMENT_PROVIDER=davipay-smart y DAVIPAY_PAYMENT_MODE=test. Mantener la pausa. Verificar primero en incógnito que /checkout redirige a /mantenimiento. Entrar por /login como administrador y abrir / en el mismo navegador. Usar datos de prueba. El recorrido crea un pedido pendiente e historial en la base de la tienda. Desactivar el interruptor al terminar y reiniciar el proceso. Antes de abrir, validar el proveedor y revisar los controles de acceso. Commit, push, despliegue y apertura requieren autorización expresa.
 
 ## SC1 · Checkout alojado
 

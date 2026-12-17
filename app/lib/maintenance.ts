@@ -1,4 +1,7 @@
+// SC1. Verificar el perfil en cada API de prueba. Nunca guardar permisos en caché.
 import 'server-only';
+import { smartPreviewEnabled } from '@/modules/payments/server/smart-config';
+import { assertAdminSession } from '@/app/lib/admin-auth';
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 
@@ -26,10 +29,20 @@ export async function getMaintenanceState(fresh = false): Promise<MaintenanceSta
 
 export function clearMaintenanceCache() { cached = undefined; }
 
-/** No permite crear pedidos ni transacciones durante la pausa, incluso desde pestañas antiguas. */
+export async function canPreviewStore(): Promise<boolean> {
+  if (!smartPreviewEnabled()) return false;
+  try {
+    return (await assertAdminSession()).ok;
+  } catch {
+    return false;
+  }
+}
+
+/** La pausa sigue vigente para toda compra sin sesión administrativa de prueba. */
 export async function maintenancePurchaseGuard(): Promise<Response | null> {
   try {
     if (!(await getMaintenanceState(true)).enabled) return null;
+    if (await canPreviewStore()) return null;
     return NextResponse.json({ maintenance: true, redirect: '/mantenimiento',
       error: 'Nuestra tienda está en actualización. Te atendemos por WhatsApp.' },
     { status: 503, headers: { 'Cache-Control': 'no-store' } });

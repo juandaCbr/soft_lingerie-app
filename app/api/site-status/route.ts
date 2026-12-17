@@ -1,10 +1,12 @@
+// SC1. Informar al monitor según la sesión de Supabase. No compartir excepciones.
 import { NextResponse } from 'next/server';
-import { getMaintenanceState } from '@/app/lib/maintenance';
+import { canPreviewStore, getMaintenanceState } from '@/app/lib/maintenance';
 
 export async function GET() {
   try {
     const state = await getMaintenanceState();
-    return NextResponse.json({ enabled: state.enabled, configured: state.configured }, { headers: { 'Cache-Control': 'no-store' } });
+    const enabled = state.enabled && !(await canPreviewStore());
+    return NextResponse.json({ enabled, configured: state.configured }, { headers: { 'Cache-Control': 'no-store', Vary: 'Cookie' } });
   } catch {
     return NextResponse.json({ error: 'Estado de la tienda temporalmente no disponible' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
   }

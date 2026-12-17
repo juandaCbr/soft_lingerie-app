@@ -1,5 +1,7 @@
+// SC1. Reutilizar la sesión SSR del panel para la prueba. No compartir respuestas de admin.
 // SC1. Reservar el checkout y el alta de pedido al proveedor activo. El modo alojado bloquea las rutas Wompi.
 // Fase 14.8. Consultar el selector privado antes del checkout. La simulación nunca abre Wompi ni consulta mantenimiento remoto.
+import { smartPreviewEnabled } from '@/modules/payments/server/smart-config';
 import { checkoutProvider, guardWompi } from '@/modules/payments/server/checkout-provider';
 /**
  * Next.js 16: convención `proxy.ts` (sustituye `middleware.ts` deprecado).
@@ -25,7 +27,7 @@ export async function proxy(request: NextRequest) {
     return response;
   }
   const adminRoute = pathname === '/admin' || pathname.startsWith('/admin/');
-  // El panel conserva su autenticación; ser admin no permite saltarse la pausa en páginas públicas.
+  // Durante la pausa exigir el interruptor de prueba y la sesión del panel.
   if (!adminRoute) {
     if (!isMaintenancePublicPage(pathname)) return NextResponse.next();
     try {
@@ -35,7 +37,7 @@ export async function proxy(request: NextRequest) {
       // La página de ayuda sigue disponible aun si la configuración no responde.
       return maintenanceRedirect(request);
     }
-    return maintenanceRedirect(request);
+    if (!smartPreviewEnabled()) return maintenanceRedirect(request);
   }
   // Clonar respuesta para poder adjuntar Set-Cookie cuando Supabase refresca la sesión.
   let response = NextResponse.next({
@@ -74,24 +76,24 @@ export async function proxy(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (adminRoute) {
-    if (!user) {
-      const redirect = NextResponse.redirect(new URL('/login', request.url));
-      response.cookies.getAll().forEach(cookie => redirect.cookies.set(cookie));
-      return redirect;
-    }
-
-    const { data: perfil } = await supabase
-      .from('perfiles')
-      .select('es_admin')
-      .eq('id', user.id)
-      .single();
-
-    if (!perfil?.es_admin) {
-      return NextResponse.redirect(new URL('/', request.url));
-    }
+  if (!user) {
+    if (!adminRoute) return maintenanceRedirect(request);
+    const redirect = NextResponse.redirect(new URL('/login', request.url));
+    response.cookies.getAll().forEach(cookie => redirect.cookies.set(cookie));
+    return redirect;
   }
 
+  const { data: perfil, error } = await supabase
+    .from('perfiles')
+    .select('es_admin')
+    .eq('id', user.id)
+    .single();
+
+  if (error || perfil?.es_admin !== true) {
+    if (!adminRoute) return maintenanceRedirect(request);
+    return NextResponse.redirect(new URL('/', request.url));
+  }
+  if (!adminRoute) response.headers.set('Cache-Control', 'private, no-store');
   return response;
 }
 

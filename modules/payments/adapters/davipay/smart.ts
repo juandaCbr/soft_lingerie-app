@@ -1,3 +1,4 @@
+// SC1. Distinguir respuesta y estado de DaviPay en consultas verificadas. El código 2 solo no acredita cancelación.
 // SC1. Reconsultar solo lecturas temporales de Apify. Cancelada exige estado 11 y evidencia coherente.
 // SC1. Verificar el aviso con el detalle autenticado de Apify. Sin datos completos no se acredita la venta.
 // SC1. Separar la clave de consulta del identificador firmado de DaviPay. Nunca inferir el estado del retorno.
@@ -52,12 +53,17 @@ function verifiedOutcome(d: Record<string, unknown>): PaymentObservation['outcom
   const pending = {status:'PENDING',reason:'VERIFICATION_REQUIRED'} as const;
   const label = d.x_response;
   if (label !== 'Aceptada' && label !== 'Rechazada' && label !== 'Fallida' && label !== 'Cancelada') return pending;
-  const code = {Aceptada:'1',Rechazada:'2',Fallida:'4',Cancelada:'11'}[label];
-  if (label === 'Cancelada' && String(d.x_cod_transaction_state)!=='11') return pending;
-  const codes = [d.x_cod_response,d.x_cod_respuesta,d.x_cod_transaction_state];
-  if (codes.some(value => value != null && String(value) !== code) ||
+  const stateCode = {Aceptada:'1',Rechazada:'2',Fallida:'4',Cancelada:'11'}[label];
+  // La respuesta general 2 puede acompañar tanto a Rechazada (2) como a Cancelada (11).
+  // Conservar la variante 11/11 y exigir que los dos alias de respuesta coincidan.
+  const response = d.x_cod_response ?? d.x_cod_respuesta;
+  if (label === 'Cancelada' && response == null) return pending;
+  const responseCode = label === 'Cancelada' && String(response)==='2' ? '2' : stateCode;
+  if ((label === 'Cancelada' || d.x_cod_transaction_state != null) &&
+      String(d.x_cod_transaction_state) !== stateCode) return pending;
+  if ([d.x_cod_response,d.x_cod_respuesta].some(value => value != null && String(value) !== responseCode) ||
       (d.x_respuesta != null && d.x_respuesta !== label) ||
-      (d.x_transaction_state != null && d.x_transaction_state !== label && String(d.x_transaction_state) !== code)) {
+      (d.x_transaction_state != null && d.x_transaction_state !== label && String(d.x_transaction_state) !== stateCode)) {
     return pending;
   }
   if (label === 'Aceptada') return {status:'APPROVED'};

@@ -1,9 +1,9 @@
 <!-- SC1. Seguimiento del webhook con Apify, PM2 y Supabase. Mantener pausa y test. -->
 # Soft Lingerie · DaviPay Smart Checkout
 
-**17 de diciembre de 2026.** El propietario aplicó SC1-supabase.sql y desplegó 1b7d2e6 en Contabo. Vista administrativa activa durante mantenimiento con DAVIPAY_PAYMENT_MODE=test. Tarjeta DECLINED y DaviPlata FAILED tras reprocesar los avisos. PSE DECLINED tras el retorno. Dos avisos automáticos respondieron 503 y las consultas manuales posteriores funcionaron. Causa aún desconocida. Falta validar aprobación y confirmación automática.
+**17 de diciembre de 2026.** El propietario aplicó SC1-supabase.sql y desplegó 5393f1c en Contabo. Vista administrativa activa durante mantenimiento con DAVIPAY_PAYMENT_MODE=test. Tarjeta DECLINED y DaviPlata FAILED tras reprocesar los avisos. PSE DECLINED tras el retorno. Dos avisos automáticos respondieron 503 y las consultas manuales posteriores funcionaron. Causa aún desconocida. Falta validar aprobación y confirmación automática.
 
-**SC1 · Recuperación y diagnóstico.** Cancelada con x_cod_transaction_state 11 y campos coherentes permite reintentar. El webhook puede reconsultar Apify dos veces tras fallos temporales. Si la versión del intento cambió, releer una vez antes de registrar. Buscar [davipay:confirmation] en PM2. No compartir logs crudos, firmas ni datos de clientes. Sin pruebas locales por instrucción del propietario. Validar en VPS en test. No ejecutar de nuevo el SQL ni el deploy.sh que clona main. Reprocesar avisos, abrir la tienda o activar live requiere autorización específica.
+**SC1 · Recuperación y diagnóstico.** El aviso Cancelada de las 15:22:02 informó respuesta 2 y estado 11. La consulta en 5393f1c quedó PENDING. El ajuste admite respuesta 2 o 11 con estado 11 y etiqueta Cancelada coherente en la consulta independiente. Pendiente de verificar en VPS. El webhook puede reconsultar Apify dos veces tras fallos temporales. Si la versión del intento cambió, releer una vez antes de registrar. Buscar [davipay:confirmation] en PM2. No compartir logs crudos, firmas ni datos de clientes. Sin pruebas locales por instrucción del propietario. Validar en VPS en test. No ejecutar de nuevo el SQL ni el deploy.sh que clona main. Reprocesar avisos, abrir la tienda o activar live requiere autorización específica.
 
 ## SC1 · Checkout alojado
 

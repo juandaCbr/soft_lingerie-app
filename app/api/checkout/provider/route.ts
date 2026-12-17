@@ -1,3 +1,4 @@
+// SC1. Publicar solo el identificador del checkout alojado. Nunca las llaves.
 // Fase 14.8. Estado del selector privado para Next.js. Solo estadísticas del clúster aislado mediante local-card-stats.
 import { checkoutProvider } from '@/modules/payments/server/checkout-provider';
 
@@ -15,7 +16,7 @@ export async function GET(req: Request) {
     }
   }
   const status = provider === 'blocked' ? 503 : 200;
-  if (provider !== 'wompi' && req.headers.get('accept')?.includes('text/html')) {
+  if (provider !== 'smart' && provider !== 'wompi' && req.headers.get('accept')?.includes('text/html')) {
     const [title, detail] = provider === 'davipay'
       ? ['DaviPay · Simulación local', 'El formulario de prueba aún no está habilitado. No se crearán pedidos ni cobros desde esta pantalla.']
       : ['Checkout deshabilitado', 'Revisa la configuración de la pasarela y la dirección local de la tienda.'];

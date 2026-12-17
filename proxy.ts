@@ -1,3 +1,4 @@
+// SC1. Reservar el checkout y el alta de pedido al proveedor activo. El modo alojado bloquea las rutas Wompi.
 // Fase 14.8. Consultar el selector privado antes del checkout. La simulación nunca abre Wompi ni consulta mantenimiento remoto.
 import { checkoutProvider, guardWompi } from '@/modules/payments/server/checkout-provider';
 /**
@@ -13,10 +14,11 @@ import { isMaintenancePublicPage } from '@/app/lib/maintenance-paths';
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   if (/^\/api\/(?:wompi(?:\/|$)|pagos\/?$|checkout\/order\/?$)/.test(pathname)) {
-    const blocked = guardWompi(request);
+    const blocked = /^\/api\/checkout\/order\/?$/.test(pathname) && checkoutProvider(request)==='smart'
+      ? null : guardWompi(request);
     if (blocked) return blocked;
   }
-  if (/^\/checkout\/?$/.test(pathname) && checkoutProvider(request) !== 'wompi') {
+  if (/^\/checkout\/?$/.test(pathname) && !['wompi','smart'].includes(checkoutProvider(request))) {
     // Hasta integrar la interfaz, mostrar el estado local sin renderizar scripts del checkout anterior.
     const response = NextResponse.redirect(new URL('/api/checkout/provider', request.url), 307);
     response.headers.set('Cache-Control', 'private, no-store');

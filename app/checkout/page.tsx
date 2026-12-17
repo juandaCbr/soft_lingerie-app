@@ -1,3 +1,4 @@
+// SC1. Elegir el paso alojado con el selector del servidor. No cargar scripts Wompi durante Smart Checkout.
 /**
  * Checkout en dos pasos en pantalla:
  * 1) Formulario: datos de contacto y envío (validación HTML5 en campos requeridos).
@@ -6,7 +7,8 @@
  */
 "use client";
 
-import { useState, useCallback, useMemo } from "react";
+import { SmartCheckout } from '@/components/checkout/SmartCheckout';
+import { useState, useCallback, useMemo, useEffect } from "react";
 import { useCart } from "@/context/CartContext";
 import { COLOMBIA_COMPLETA } from "@/app/lib/colombia";
 import { useRouter } from "next/navigation";
@@ -41,6 +43,16 @@ const buildDetalleCompraFromCart = (cartItems: CheckoutCartLine[]) =>
 export default function CheckoutPage() {
   const { cart, totalPrice, clearCart } = useCart();
   const router = useRouter();
+  const [gateway,setGateway] = useState<'smart'|'wompi'|'blocked'>();
+  const [quoted,setQuoted] = useState(0);
+  useEffect(()=>{
+    const controller = new AbortController();
+    fetch('/api/checkout/provider',{cache:'no-store',signal:controller.signal})
+      .then(async res=>res.ok?(await res.json()).provider:'blocked')
+      .then(id=>setGateway(id==='smart'||id==='wompi'?id:'blocked'))
+      .catch(()=>{if (!controller.signal.aborted) setGateway('blocked');});
+    return ()=>controller.abort();
+  },[]);
 
   const [loading, setLoading] = useState(false);
   const [preparandoPago, setPreparandoPago] = useState(false);
@@ -180,6 +192,8 @@ export default function CheckoutPage() {
       const result = await response.json();
       if (result.maintenance === true) { router.replace('/mantenimiento'); return; }
       if (!response.ok) throw new Error(result.error || 'No se pudo preparar el pedido');
+      if (gateway==='smart' && result.total!==totalConEnvio) throw new Error('El total cambió. Revisa tu carrito.');
+      setQuoted(result.total);
       setReferenciaUnica(result.reference);
       setPedidoIdExistente(result.id);
 
@@ -225,12 +239,14 @@ export default function CheckoutPage() {
   };
 
   const cartLines = cart as CheckoutCartLine[];
+  if (!gateway || gateway==='blocked') return <p role="status" className="my-24 text-center">{gateway?'Checkout no disponible.':'Preparando checkout…'}</p>;
 
   return (
     <main className="mx-auto min-h-screen max-w-6xl px-4 pb-16 pt-8 font-display text-ink sm:px-6 md:px-10 md:pt-12">
-      {/* El widget se conserva disponible para el checkout, sin afectar las rutas públicas restantes. */}
+      {gateway==='wompi' && <>
       <Script src="https://checkout.wompi.co/widget.js" strategy="afterInteractive" />
       <Script src="https://wompijs.wompi.com/libs/js/v1.js" data-public-key={process.env.NEXT_PUBLIC_WOMPI_PUBLIC_KEY} strategy="afterInteractive" />
+      </>}
       <CheckoutPageHeader />
 
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)] lg:gap-12">
@@ -244,6 +260,8 @@ export default function CheckoutPage() {
               loading={loading}
               cartEmpty={cart.length === 0}
             />
+          ) : gateway==='smart' ? (
+            <SmartCheckout reference={referenciaUnica} total={quoted} city={formData.ciudad} edit={()=>setPreparandoPago(false)}/>
           ) : (
             <CheckoutPaymentStep
               metodosPago={metodosCheckout}
@@ -265,7 +283,7 @@ export default function CheckoutPage() {
             />
           )}
 
-          <CheckoutPaymentTrustBar />
+          {gateway==='wompi' && <CheckoutPaymentTrustBar />}
         </div>
 
         <CheckoutOrderSummary

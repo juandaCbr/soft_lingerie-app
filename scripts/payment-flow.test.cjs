@@ -1,3 +1,5 @@
+// SC1. Verificar que producción tampoco admita una selección explícita de la pasarela retirada.
+// SC1. Aislar Smart Checkout con dobles HTTP y Supabase. Sin sesiones ni cobros externos.
 // Fase 14.8. Probar el selector privado con el arnés local y sin servicios externos.
 // Fase 14.5. Prueba tarjeta con sesión real del servidor y adaptador local del arnés. Sin red ni credenciales reales.
 // Fase 14. Simula la eliminación administrativa concurrente con dobles de sesión y Supabase sin red.
@@ -18,7 +20,7 @@ function harness(options = {}) {
     WOMPI_PRIVATE_KEY: 'prv_prod_test', NEXT_PUBLIC_WOMPI_PUBLIC_KEY: 'pub_prod_test',
     NEXT_PUBLIC_WOMPI_API_URL: 'https://production.wompi.co/v1', WOMPI_EVENTS_SECRET: 'event_secret', ...options.env };
   const cache = new Map();
-  const db = { rpc: async (name, args) => { state.rpcs.push({ name, args }); return { data: {}, error: state.rpcError || null }; }, from(table) {
+  const db = { rpc: async (name, args) => { state.rpcs.push({ name, args }); if (state.smartRpc) return state.smartRpc(name,args); return { data: {}, error: state.rpcError || null }; }, from(table) {
     if (state.adminDelete && table === 'ventas_realizadas') return state.adminDelete();
     let write;
     let single = false;
@@ -38,6 +40,7 @@ function harness(options = {}) {
   } };
   const fetch = async (url, opts = {}) => {
     state.calls.push({ url, opts });
+    if (state.smartFetch) return state.smartFetch(url,opts);
     if (String(url).endsWith('/merchants/info')) return Response.json({ data: state.merchant || {
       name: 'Comercio', email: 'private@example.test',
       presigned_acceptance: { acceptance_token: 'terms-token', permalink: 'https://wompi.co/terms.pdf' },
@@ -509,6 +512,7 @@ test('14.8 solo acepta configuración local explícita y nunca cambia automátic
     return harness({env}).load('modules/payments/server/checkout-provider.ts').checkoutProvider(req);
   }
   assert.equal(select({}),'wompi');
+  assert.equal(select({NODE_ENV:'production',PAYMENT_PROVIDER:'wompi'}),'blocked');
   assert.equal(select({...localEnv,PAYMENT_PROVIDER:'wompi'}),'wompi');
   for (const patch of [{PAYMENT_PROVIDER:''},{PAYMENT_PROVIDER:'otro'},{NODE_ENV:'production'},
     {NEXT_PHASE:'phase-production-build'},{DAVIPAY_PAYMENT_MODE:'disabled'},
@@ -517,5 +521,96 @@ test('14.8 solo acepta configuración local explícita y nunca cambia automátic
   }
   for (const headers of [{host:'tienda.example'},{origin:'https://tienda.example'}]) {
     assert.equal(select(localEnv,localRequest(headers)),'blocked');
+  }
+});
+
+const invoiceSC = 'SC-'+'a'.repeat(32);
+const envSC = {NODE_ENV:'production',PAYMENT_PROVIDER:'davipay-smart',DAVIPAY_PAYMENT_MODE:'live',
+  DAVIPAY_PUBLIC_KEY:'public-demo',DAVIPAY_PRIVATE_KEY:'private-demo',DAVIPAY_P_KEY:'sign-demo',DAVIPAY_CUSTOMER_ID:'123'};
+const txSC = {x_cust_id_cliente:'123',x_id_invoice:invoiceSC,x_ref_payco:'12345',x_transaction_id:'tx-123',
+  x_amount:'41000.00',x_currency_code:'COP',x_test_request:'false',x_response:'Aceptada',x_cod_response:1};
+const signatureSC = crypto.createHash('sha256').update('123^sign-demo^12345^tx-123^41000.00^COP').digest('hex');
+function noticeSC(change={}) {
+  return new Request('https://tienda.example/api/davipay/confirmation',{method:'POST',
+    body:new URLSearchParams({...txSC,x_signature:signatureSC,...change})});
+}
+function smartHarness(change={},env={}) {
+  const attempt = {referencia_pedido:ref,referencia_intento:invoiceSC,metodo:'HOSTED',version:1,estado:'CREATED',
+    comercio:'123',ambiente:'live',proveedor:'davipay-smart',monto_cop:41000};
+  let applied=false;
+  return harness({env:{...envSC,...env},productos:[product],ventas_realizadas:order,transacciones_pago:attempt,
+    smartRpc(name,args) {
+      if (name==='registrar_evento_pago') {
+        attempt.estado=args.p_estado;attempt.id_externo=args.p_externo;attempt.version++;
+      }
+      if (name==='aprobar_venta_pago') {
+        const primera=!applied;applied=true;
+        return {data:{ventaId:'1',primera,descontado:!primera}};
+      }
+      return {data:1};
+    },
+    smartFetch(url) {
+      if(url==='https://apify.epayco.co/login') return Response.json({token:'token-test'});
+      if(url==='https://apify.epayco.co/payment/session/create') return Response.json({success:true,data:{sessionId:'session-test'}});
+      if(url==='https://secure.epayco.co/validation/v1/reference/12345') return Response.json({success:true,data:{...txSC,...change}});
+      throw Error('Destino inesperado');
+    }});
+}
+test('SC1 el pedido usa referencia neutral y el servidor decide importe y factura sin Wompi',async()=>{
+  const h=smartHarness();
+  const saved=await h.load('app/api/checkout/order/route.ts').POST(request({formData:form,lines:[line]}));
+  assert.equal(saved.status,200);
+  assert.ok(h.state.writes[0].value.referencia_pedido);
+  assert.equal(h.state.writes[0].value.referencia_wompi,undefined);
+  const session=h.load('app/api/davipay/session/route.ts').POST;
+  assert.equal((await session(request({reference:ref}))).status,403);
+  assert.equal(h.state.calls.length,0);
+  const response=await session(request({reference:ref,amount:1,invoice:'fake'},{cookie:proof()}));
+  assert.deepEqual(await response.json(),{sessionId:'session-test',test:false});
+  const data=JSON.parse(h.state.calls[1].opts.body);
+  assert.equal(data.amount,41000);
+  assert.equal(data.invoice,h.state.rpcs[0].args.p_intento);
+  assert.equal(h.state.rpcs[0].name,'iniciar_intento_pago_verificado');
+  assert.equal(data.confirmation,'https://tienda.example/api/davipay/confirmation');
+  assert.equal((await h.load('app/api/pagos/route.ts').POST(request({}))).status,403);
+});
+test('SC1 reserva denegada bloquea la salida y configuración parcial falla cerrada',async()=>{
+  const h=smartHarness();
+  h.state.smartRpc=()=>({error:true});
+  assert.equal((await h.load('app/api/davipay/session/route.ts').POST(request({reference:ref},{cookie:proof()}))).status,409);
+  assert.equal(h.state.calls.length,0);
+  const missing=smartHarness({},{DAVIPAY_P_KEY:''});
+  assert.equal(missing.load('modules/payments/server/checkout-provider.ts').checkoutProvider(request({})),'blocked');
+});
+test('SC1 firma inválida o evidencia distinta no aprueba ni descuenta',async()=>{
+  const h=smartHarness();
+  const notify=h.load('app/api/davipay/confirmation/route.ts').POST;
+  assert.equal((await notify(noticeSC({x_signature:'0'.repeat(64)}))).status,401);
+  assert.equal(h.state.calls.length,0);
+  assert.equal((await notify(noticeSC({x_id_invoice:'SC-'+'b'.repeat(32)}))).status,503);
+  assert.equal(h.state.rpcs.length,0);
+  for (const change of [{x_test_request:'true'},{x_amount:1},{x_cust_id_cliente:'999'},{x_currency_code:'USD'},
+    {x_transaction_id:'otro'},{x_ref_payco:'otro'}]) {
+    const f=smartHarness(change);
+    assert.equal((await f.load('app/api/davipay/confirmation/route.ts').POST(noticeSC())).status,503);
+    assert.equal(f.state.rpcs.length,0);
+  }
+});
+test('SC1 el retorno y webhook duplicados comparten la aprobación y el descuento',async()=>{
+  const h=smartHarness();
+  const notify=h.load('app/api/davipay/confirmation/route.ts').POST;
+  assert.equal((await notify(noticeSC())).status,200);
+  assert.equal((await notify(noticeSC())).status,200);
+  const response=await h.load('app/api/davipay/status/route.ts').POST(request({reference:ref,refPayco:'12345'},{cookie:proof()}));
+  assert.equal((await response.json()).ok,true);
+  assert.equal(h.state.rpcs.filter(r=>r.name==='registrar_evento_pago').length,1);
+  assert.equal(h.state.rpcs.filter(r=>r.name==='descontar_stock_venta').length,1);
+});
+test('SC1 una aprobación de prueba o un aviso con estado manipulado no afecta la venta',async()=>{
+  for(const f of [smartHarness({x_response:'Pendiente',x_cod_response:3}),
+    smartHarness({x_test_request:true},{DAVIPAY_PAYMENT_MODE:'test'})]) {
+    f.state.transacciones_pago.ambiente=f.load('modules/payments/server/smart-config.ts').smartConfig().environment;
+    assert.equal((await f.load('app/api/davipay/confirmation/route.ts').POST(noticeSC())).status,200);
+    assert.deepEqual(f.state.rpcs.map(r=>r.name),['registrar_evento_pago']);
   }
 });

@@ -1,3 +1,4 @@
+// SC1. Probar el método alojado en PostgreSQL temporal con identificadores ficticios. Sin red externa.
 // Fase 14.7. Prueba opcional con Edge y SDK temporal. Solo clúster local, esbuild y psql sin red externa.
 import { build } from 'esbuild';
 // Fase 14. Verifica el borrado condicional frente a una aprobación en otra sesión del clúster temporal.
@@ -206,6 +207,18 @@ test('PostgreSQL temporal: concurrencia, permisos y recuperación', async t => {
       assert.match(second.message, /otro intento/);
       await assert.rejects(query(rollback), /preservar/);
       assert.equal(await query("select count(*) from transacciones_pago where referencia_pedido='p5'"), '1');
+    });
+    await t.test('SC1 dos aperturas alojadas dejan una factura y una aprobación idempotente', async () => {
+      await query('alter table ventas_realizadas add column referencia_wompi text');
+      await query(readFileSync('scripts/sql/2026-12-17-smart-checkout.sql','utf8'));
+      await query("insert into ventas_realizadas(id,referencia_pedido,monto_total) values(7,'smart',7500)");
+      const row = await query("select to_jsonb(v)-array['referencia_pedido','stock_descontado','referencia_wompi'] from ventas_realizadas v where id=7");
+      const open = id => `select iniciar_intento_pago_verificado('smart','${id}','davipay-smart','demo','live','HOSTED',7500,'${row}')`;
+      const [,other] = await race(open('sc1'),open('sc2'));
+      assert.match(other.message,/otro intento/);
+      await query("set role service_role; "+event('sc1'));
+      const apply = "select aprobar_venta_pago('sc1')->>'primera'";
+      assert.deepEqual(await race(apply,apply),['true','false']);
     });
     const worker = join(root, 'card.cjs');
     await build({ entryPoints:['tests/payments/postgres-card-worker.mjs'], platform:'node',

@@ -1,5 +1,6 @@
+// SC1. Compartir cotización y sesión. Smart usa referencia_pedido y exige la migración previa.
 // Fase 14.8. Bloquear el flujo Wompi antes de consultar Supabase si el selector privado indica simulación o error.
-import { guardWompi } from '@/modules/payments/server/checkout-provider';
+import { checkoutProvider, guardWompi } from '@/modules/payments/server/checkout-provider';
 // Fase 3. Valida envío y catálogo, guarda el pedido y firma la versión persistida con la clave de la tienda.
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
@@ -18,7 +19,12 @@ import { normalizeNombreCliente, validarNombreCompleto } from '@/app/lib/utils';
 import { maintenancePurchaseGuard } from '@/app/lib/maintenance';
 
 export async function POST(req: Request) {
-  const blocked = guardWompi(req);
+// LEGACY-WOMPI | SC1 | INICIO · Permitir pedidos del adaptador alojado.
+//   const blocked = guardWompi(req);
+// LEGACY-WOMPI | SC1 | FIN
+  const smart = checkoutProvider(req)==='smart';
+  const column = smart ? 'referencia_pedido' : 'referencia_wompi';
+  const blocked = smart ? null : guardWompi(req);
   if (blocked) return blocked;
   const maintenance = await maintenancePurchaseGuard();
   if (maintenance) return maintenance;
@@ -79,7 +85,7 @@ export async function POST(req: Request) {
       const verify = validPaymentReference(reference) && readSession(req, reference);
       if (!verify) return NextResponse.json({ error: 'Sesión de compra inválida o vencida.' }, { status: 403 });
       const { data: current, error } = await db.from('ventas_realizadas').select(sessionFields)
-        .eq('referencia_wompi', reference).eq('estado_pago', 'PENDIENTE').maybeSingle();
+        .eq(column, reference).eq('estado_pago', 'PENDIENTE').maybeSingle();
       if (error || !current || !verify(current)) {
         return NextResponse.json({ error: 'El pedido cambió. Recarga el checkout.' }, { status: 409 });
       }
@@ -92,10 +98,10 @@ export async function POST(req: Request) {
       nombre_cliente: normalizeNombreCliente(form.nombre), email_cliente: form.email.trim().toLowerCase(),
       telefono_cliente: form.telefono, documento_cliente: form.documento_cliente,
       direccion_envio: `${form.direccion}, Barrio: ${form.barrio}${form.apartamento ? ', Apto: ' + form.apartamento : ''} (${form.departamento})`,
-      ciudad: form.ciudad, monto_total: total, estado_pago: 'PENDIENTE', referencia_wompi: ref, detalle_compra: detalle,
+      ciudad: form.ciudad, monto_total: total, estado_pago: 'PENDIENTE', [column]: ref, detalle_compra: detalle,
     };
     const query = reference
-      ? db.from('ventas_realizadas').update(pedido).eq('referencia_wompi', reference).eq('estado_pago', 'PENDIENTE')
+      ? db.from('ventas_realizadas').update(pedido).eq(column, reference).eq('estado_pago', 'PENDIENTE')
       : db.from('ventas_realizadas').insert(pedido);
 // LEGACY-WOMPI | FASE 03 | INICIO · Firmar la venta persistida con caducidad comprobable.
 //     const { data, error: saveError } = await query.select('id').single();

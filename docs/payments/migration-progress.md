@@ -1,9 +1,21 @@
-<!-- Fase 14.12. Resumen de la migración y pruebas locales. Depende de Git y la guía de DaviPay. No habilitar cobros. -->
-# Soft Lingerie · Wompi a DaviPay
+<!-- SC1. Estado de Smart Checkout y requisitos de validación. Depende de Apify, PostgreSQL y Next. No activar ni desplegar. -->
+# Soft Lingerie · DaviPay Smart Checkout
 
-**Estado al 17 de diciembre de 2026.** Rama `feature/migracion-pagos-davipay`. Fases 0–14.11 publicadas hasta `3e83ca9`. La fase 14 fue auditoría, sin retirar Wompi. Fase 14.12 de pruebas integrales locales completada, pendiente de autorización para commit y push. Revisar `git status -sb` y `git log -1 --oneline`. Incluir archivos nuevos, nunca el .env privado.
+**17 de diciembre de 2026.** Rama feature/davipay-smart-checkout creada desde 7f5c308 (14.12 publicada en feature/migracion-pagos-davipay). SC1 implementada localmente. Verificar Git antes de actuar. Sin commit ni push de SC1, SQL remoto, transacciones reales ni despliegue. Tienda en mantenimiento según el propietario. Wompi descartado para producción. El propietario ejecuta el diagnóstico del VPS contabo-vps.
 
-**Siguiente decisión.** Publicar 14.12 solo con autorización. Esperar respuesta de soporte y autorización independiente antes de cualquier prueba con el proveedor. No usar backup_completo dentro del mismo proyecto para pruebas de escritura. Verificar coincidencia local/remota antes de solicitar la siguiente fase. El despliegue (15) sigue bloqueado. No activar pagos, cambiar el dashboard, aplicar SQL remoto ni intervenir en producción. Solo consultas de lectura autorizadas. Una fase por vez, consultar decisiones clave y conservar código anterior según AGENTS.md.
+**Próximo paso.** Revisar y autorizar la publicación de la rama por separado. Antes de activar, revisar el esquema y el entorno, comprobar un flujo autorizado con el proveedor y preparar reversión a mantenimiento. Solo con autorización expresa para cada intervención. El checkout personalizado anterior sigue en su rama.
+
+## SC1 · Checkout alojado
+
+- Mismo pedido, precios y sesión firmada de la tienda. POST /api/davipay/session reserva una factura HOSTED mediante iniciar_intento_pago_verificado, crea la sesión de Apify y entrega al navegador solo sessionId y test. Sin tokenización propia. El botón reutiliza la sesión en memoria. Si se pierde la respuesta inicial, comprobar el intento CREATED antes de habilitar otro. No hay recuperación automática de una sesión perdida.
+- /api/davipay/confirmation valida la firma y consulta al proveedor. /api/davipay/status verifica la sesión del pedido y consulta por ref_payco. Solo la aprobación real contrastada con el intento puede aplicar venta, inventario y primer aviso. El modo test no aprueba ventas ni vacía el carrito. Revisar con evidencia real los campos de respuesta, ambiente, factura, estado, firma, retorno, expiración y reintentos. No tratar el evento del navegador como confirmación.
+- Configurar en servidor PAYMENT_PROVIDER=davipay-smart, DAVIPAY_PAYMENT_MODE=test o live, DAVIPAY_PUBLIC_KEY, DAVIPAY_PRIVATE_KEY, DAVIPAY_CUSTOMER_ID, DAVIPAY_P_KEY, CHECKOUT_SESSION_SECRET de al menos 32 caracteres, origen HTTPS en NEXT_PUBLIC_SITE_URL y credenciales de Supabase. No compartir secretos por chat. live solo en producción. La cuenta compartida sigue requiriendo garantía de aislamiento antes de probar. No cambiar el dashboard.
+- Comprobar en réplica el esquema de ventas, funciones, RLS y permisos de [historial](history.md), incluidas las restricciones de referencia_wompi. Revisar scripts/sql/2026-12-17-smart-checkout.sql después del inicio verificado. No ejecutarlo a ciegas. Revisar scripts/nginx-payment-api.conf.example, cerrar el acceso externo al puerto de Next y verificar X-Real-IP. El límite en memoria es por proceso. Revisar también los controles de intentos dentro de la ventana alojada con el proveedor.
+- Referencias oficiales [sesión y SDK](https://docs.davipay.com/docs/checkout-implementacion) y [retorno y webhook](https://docs.davipay.com/docs/checkout-respuesta-y-confirmacion). Las pruebas locales usan dobles de red, Edge y PostgreSQL temporal. El build de validación con Supabase aislado no es un artefacto para desplegar.
+
+## Antecedentes de la rama personalizada
+
+Las instrucciones siguientes corresponden al simulador de 14.12. No usar este lanzador para probar el checkout alojado.
 
 ## Selector local
 

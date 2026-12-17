@@ -1,3 +1,4 @@
+// SC1. Verificar el retorno de Smart Checkout en servidor. Vaciar el carrito solo con confirmación real.
 "use client";
 
 import Link from "next/link";
@@ -32,9 +33,13 @@ function GraciasContent() {
         const confirm = async () => {
             if (!txId && !ref) { setPaymentState('failed'); return; }
             try {
-                const response = await fetch('/api/wompi/confirm', {
+// LEGACY-WOMPI | SC1 | INICIO · Seleccionar confirmación según el retorno.
+//                 const response = await fetch('/api/wompi/confirm', {
+// LEGACY-WOMPI | SC1 | FIN
+                const smart = searchParams.get('smart')==='1' || searchParams.has('ref_payco');
+                const response = await fetch(smart?'/api/davipay/status':'/api/wompi/confirm', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ transactionId: txId, reference: ref }), signal: controller.signal,
+                    body: JSON.stringify(smart?{reference:ref,refPayco:searchParams.get('ref_payco')}:{ transactionId: txId, reference: ref }), signal: controller.signal,
                 });
                 const result = await response.json();
                 if (cancelled) return;
@@ -43,7 +48,7 @@ function GraciasContent() {
                     clearCart?.();
                     return;
                 }
-                if (['DECLINED', 'ERROR', 'VOIDED'].includes(result.status)) { setPaymentState('failed'); return; }
+                if (['DECLINED', 'ERROR', 'VOIDED', 'FAILED'].includes(result.status)) { setPaymentState('failed'); return; }
                 setPaymentState('pending');
             } catch { if (!cancelled) setPaymentState('pending'); }
             if (!cancelled && Date.now() - started < 2 * 60_000) timeout = setTimeout(confirm, 3000);

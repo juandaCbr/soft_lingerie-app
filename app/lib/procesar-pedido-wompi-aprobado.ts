@@ -1,3 +1,4 @@
+// SC1. Reutilizar solo el envío de avisos administrativos para la primera aprobación de Smart Checkout.
 // Fase 3. Confirma la venta verificada con Wompi y distingue la recuperación de inventario del cobro.
 import crypto from "crypto";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
@@ -125,7 +126,7 @@ async function enviarNotificacionNtfy(mensaje: string) {
   }
 }
 
-async function enviarNotificacionAdmin(mensaje: string) {
+export async function enviarNotificacionAdmin(mensaje: string) {
   // Preferimos canal gratuito (ntfy) y dejamos Pushover como fallback legado.
   if (await enviarNotificacionNtfy(mensaje)) return true;
   return enviarNotificacionPushover(mensaje);

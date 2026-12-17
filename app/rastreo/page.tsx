@@ -1,8 +1,11 @@
+// SC1. Consultar correos con igualdad y sin comodines. No registrar direcciones del comprador.
+// SC1. Proyectar solo datos de seguimiento. Conservar búsquedas históricas sin interpolar filtros del cliente.
+// SC1. Permitir rastreo exacto por referencia del motor cuando viene del checkout alojado. Mantener consultas históricas.
 "use client";
 
 import { useState, useEffect, Suspense, useCallback } from 'react';
 import { supabase } from '@/app/lib/supabase';
-import { Search, Package, Truck, CheckCircle2, ArrowRight, Loader2, MapPin, Bike, Copy, ClipboardCheck, Mail, MessageCircle } from 'lucide-react';
+import { Search, Package, Truck, CheckCircle2, ArrowRight, Loader2, MapPin, Bike, Copy, Mail, MessageCircle } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
@@ -20,7 +23,13 @@ const FORMAS_DE_BUSCAR = [
 
 function RastreoContent() {
   const [busqueda, setBusqueda] = useState('');
-  const [pedido, setPedido] = useState<any>(null);
+// LEGACY-WOMPI | SC1 | INICIO · Tipar el pedido con ambas referencias.
+//   const [pedido, setPedido] = useState<any>(null);
+// LEGACY-WOMPI | SC1 | FIN
+  type Pedido = {id:string|number; referencia_pedido?:string; referencia_wompi?:string; ciudad:string;
+    estado_pago:string; estado_logistico:string; empresa_envio:string; numero_guia:string;
+    detalle_compra?: {nombre:string;quantity:number;es_envio?:boolean;talla?:{nombre:string}}[]};
+  const [pedido, setPedido] = useState<Pedido|null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const searchParams = useSearchParams();
@@ -32,15 +41,27 @@ function RastreoContent() {
     setPedido(null);
 
     const queryTerm = termino.trim();
-    console.log("Iniciando búsqueda robusta para:", queryTerm);
+// LEGACY-WOMPI | SC1 | INICIO · No registrar datos personales ni aceptar sintaxis de filtros.
+//     console.log("Iniciando búsqueda robusta para:", queryTerm);
+// LEGACY-WOMPI | SC1 | FIN
+    if (!/^[a-zA-Z0-9@._+ -]{3,150}$/.test(queryTerm)) {
+      setError('Verifica la referencia, guía o correo.'); setLoading(false); return;
+    }
 
     const realizarBusqueda = async (t: string) => {
       // Intentamos buscar por Referencia (LIKE), Guía (EQ) o Email (EQ)
       // Usamos .or() para que sea una sola consulta eficiente
+      if (/^SOFT-\d{13}-[a-zA-Z0-9-]{1,64}$/.test(t)) {
+        const result = await supabase.from('ventas_realizadas')
+          .select('id,referencia_pedido,ciudad,estado_pago,estado_logistico,empresa_envio,numero_guia,detalle_compra')
+          .eq('referencia_pedido',t);
+        if (result.data?.length) return result;
+      }
       const { data, error: dbError } = await supabase
         .from('ventas_realizadas')
-        .select('*')
-        .or(`referencia_wompi.ilike.%${t}%,numero_guia.eq.${t},email_cliente.eq.${t}`)
+        .select('id,referencia_wompi,ciudad,estado_pago,estado_logistico,empresa_envio,numero_guia,detalle_compra')
+        .or(t.includes('@') ? `email_cliente.eq.${t.toLowerCase()}` :
+          `referencia_wompi.ilike.%${t.replaceAll('_','\\_')}%,numero_guia.eq.${t}`)
         .order('fecha', { ascending: false });
       
       return { data, error: dbError };
@@ -61,7 +82,7 @@ function RastreoContent() {
       if (dbError) throw dbError;
 
       if (data && data.length > 0) {
-        setPedido(data[0]);
+        setPedido(data[0] as unknown as Pedido);
       } else {
         setError('No encontramos ningún pedido con esos datos. Verifica que la referencia, el correo o el número de guía sean correctos.');
       }
@@ -76,8 +97,12 @@ function RastreoContent() {
   useEffect(() => {
     const ref = searchParams.get('ref');
     if (ref) {
-      setBusqueda(ref);
-      ejecutarBusqueda(ref);
+// LEGACY-WOMPI | SC1 | INICIO · Cancelar la lectura si cambia el retorno.
+//       setBusqueda(ref);
+//       ejecutarBusqueda(ref);
+// LEGACY-WOMPI | SC1 | FIN
+      const timer = window.setTimeout(()=>{setBusqueda(ref);void ejecutarBusqueda(ref);},0);
+      return ()=>window.clearTimeout(timer);
     }
   }, [searchParams, ejecutarBusqueda]);
 
@@ -86,7 +111,7 @@ function RastreoContent() {
     const canalRastreo = supabase
       .channel(`rastreo-pedido-${pedido.id}`)
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'ventas_realizadas', filter: `id=eq.${pedido.id}` }, (payload) => {
-        setPedido(payload.new);
+        setPedido(payload.new as Pedido);
       })
       .subscribe();
     return () => { supabase.removeChannel(canalRastreo); };
@@ -161,7 +186,7 @@ function RastreoContent() {
               </div>
               <div className="text-left md:text-right">
                 <span className="text-sm font-semibold text-brand-dark">Referencia</span>
-                <p className="mt-1 text-sm font-medium tabular-nums text-ink/65">{pedido.referencia_wompi?.split(' ')[0] || '---'}</p>
+                <p className="mt-1 text-sm font-medium tabular-nums text-ink/65">{pedido.referencia_pedido || pedido.referencia_wompi?.split(' ')[0] || '---'}</p>
               </div>
             </div>
 
@@ -226,7 +251,7 @@ function RastreoContent() {
             <div className="border-t border-ink/5 pt-6">
               <p className="mb-4 text-center text-sm font-semibold text-ink/60">Resumen de tu pedido</p>
               <div className="flex flex-wrap justify-center gap-2">
-                {pedido.detalle_compra?.filter((item: any) => !item.es_envio).map((item: any, i: number) => (
+                {pedido.detalle_compra?.filter(item => !item.es_envio).map((item, i) => (
                   <div key={i} className="rounded-full bg-cream px-4 py-2 text-sm font-medium text-ink/75">
                     {item.quantity}x {item.nombre} {item.talla && `(Talla: ${item.talla.nombre})`}
                   </div>

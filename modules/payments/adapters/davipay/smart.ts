@@ -1,0 +1,66 @@
+﻿// Smart Checkout SC1. Adaptador de sesiones y comprobación independiente en ePayco.
+// Usa autenticación Apify y COP del motor. No registrar respuestas, llaves ni sesiones.
+import 'server-only';
+import { createHash, timingSafeEqual } from 'node:crypto';
+import type { SmartConfig } from '../../server/smart-config';
+import { authenticate } from './auth';
+import type { PaymentObservation } from '../../core/attempt';
+import { cop } from '../../core/money';
+
+const options = () => ({cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)} as const);
+export const validPayco = (ref:unknown):ref is string => typeof ref==='string' && /^[a-zA-Z0-9_-]{1,128}$/.test(ref);
+export const validInvoice = (invoice:string) => /^SC-[0-9a-f]{32}$/.test(invoice);
+
+export async function openSession(config:SmartConfig, invoice:string, order:string, amount:number) {
+  if (!validInvoice(invoice)) throw Error('Factura inválida');
+  const bearer = await authenticate(config,fetch);
+  const response = await fetch('https://apify.epayco.co/payment/session/create',{
+    ...options(),method:'POST',headers:{Authorization:'Bearer '+bearer,'Content-Type':'application/json'},
+    body:JSON.stringify({checkout_version:'2', name:'Soft Lingerie',description:'Compra en Soft Lingerie',
+      currency:'COP',amount:cop(amount).pesos,invoice,country:'CO',lang:'ES',uniqueTransactionPerBill:true,
+      response:config.origin+'/gracias?smart=1&ref='+encodeURIComponent(order),
+      confirmation:config.origin+'/api/davipay/confirmation',method:'GET'}),
+  });
+  if (!response.ok) throw Error('Sesión no disponible');
+  const body = await response.json();
+  const id = body?.data?.sessionId;
+  if (body?.success!==true || !validPayco(id)) throw Error('Respuesta inválida');
+  return {sessionId:id,test:config.test};
+}
+
+export function signedNotice(config:SmartConfig, fields:URLSearchParams) {
+  for (const key of fields.keys()) if (fields.getAll(key).length!==1) return null;
+  const get = (key:string)=>fields.get(key)??'';
+  const ref = get('x_ref_payco'), tx = get('x_transaction_id'), amount = get('x_amount');
+  const invoice = get('x_id_invoice'), signature = get('x_signature');
+  if (!validPayco(ref) || !validPayco(tx) || !validInvoice(invoice) ||
+      get('x_cust_id_cliente')!==config.merchantId || get('x_currency_code')!=='COP' ||
+      !/^[1-9]\d{0,15}(\.00?)?$/.test(amount) || !/^[a-f0-9]{64}$/i.test(signature)) return null;
+  const hash = createHash('sha256').update([config.merchantId,config.signingKey,ref,tx,amount,'COP'].join('^')).digest();
+  if (!timingSafeEqual(hash,Buffer.from(signature,'hex'))) return null;
+  return {ref,tx,invoice,amount:Number(amount)};
+}
+
+// La firma del aviso no cubre estado ni factura. Consultar siempre al proveedor antes de aprobar.
+export async function lookupSmart(config:SmartConfig, ref:string):Promise<PaymentObservation> {
+  if (!validPayco(ref)) throw Error('Referencia inválida');
+  const response = await fetch('https://secure.epayco.co/validation/v1/reference/'+ref,{
+    ...options(),headers:{Accept:'application/json'}});
+  if (!response.ok) throw Error('Consulta no disponible');
+  const body = await response.json();
+  const d = body?.data;
+  if (body?.success!==true || !d || String(d.x_cust_id_cliente)!==config.merchantId ||
+      String(d.x_ref_payco)!==ref || !validInvoice(d.x_id_invoice) || d.x_currency_code!=='COP' ||
+      String(d.x_test_request).toLowerCase()!==String(config.test) ||
+      !/^[1-9]\d{0,15}(\.00?)?$/.test(String(d.x_amount)) ||
+      !validPayco(String(d.x_transaction_id??''))) throw Error('Evidencia incompleta');
+  const code = String(d.x_cod_response??d.x_cod_respuesta??'');
+  const accepted = d.x_response==='Aceptada' && (code==='' || code==='1') &&
+    (d.x_transaction_state==null || String(d.x_transaction_state)==='1');
+  return { provider:'davipay-smart',environment:config.environment,merchantId:config.merchantId,
+    attemptReference:d.x_id_invoice,transactionId:String(d.x_transaction_id),amount:cop(Number(d.x_amount)),
+    outcome:accepted?{status:'APPROVED'}:
+      d.x_response==='Rechazada' && (code==='' || code==='2')?{status:'DECLINED'}:
+      d.x_response==='Fallida' && (code==='' || code==='4')?{status:'FAILED'}:
+      {status:'PENDING',reason:'VERIFICATION_REQUIRED'} };
+}

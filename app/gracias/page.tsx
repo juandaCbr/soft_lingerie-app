@@ -1,9 +1,11 @@
+// SC1. Acotar consultas al servidor y permitir otro intento del mismo pedido solo tras rechazo verificado.
 // SC1. Verificar el retorno de Smart Checkout en servidor. Vaciar el carrito solo con confirmación real.
 "use client";
 
+import { SmartCheckout } from '@/components/checkout/SmartCheckout';
 import Link from "next/link";
 import { CheckCircle, ShoppingBag, Search, ClipboardCheck, Bike, Truck } from "lucide-react";
-import { useEffect, useState, Suspense } from "react";
+import { useEffect, useEffectEvent, useState, Suspense } from "react";
 import { useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
 import { useCart } from "@/context/CartContext";
@@ -14,13 +16,17 @@ function GraciasContent() {
     const searchParams = useSearchParams();
     const referencia = searchParams.get('ref') || '---';
     const esValledupar = esCiudadEnvioLocal(searchParams.get('city') || '');
-    const [paymentState, setPaymentState] = useState<'checking' | 'approved' | 'pending' | 'failed'>('checking');
+    const [paymentState, setPaymentState] = useState<'checking' | 'approved' | 'pending' | 'failed' | 'test' | 'unknown'>('checking');
 
+    const [retry, setRetry] = useState<{query:string;total:number}|null>(null);
+    const query = searchParams.toString();
     const cartContext = useCart();
-    const clearCart = cartContext?.clearCart;
+    const clearCart = useEffectEvent(() => cartContext?.clearCart?.());
 
     // Tras PSE / checkout hosted, Wompi suele añadir el id de transacción a la URL de retorno.
     useEffect(() => {
+        // Un refresco de sesión no debe reiniciar las consultas.
+        const searchParams = new URLSearchParams(query);
         const txId =
             searchParams.get("id") ||
             searchParams.get("transactionId") ||
@@ -30,32 +36,54 @@ function GraciasContent() {
         let timeout: ReturnType<typeof setTimeout>;
         const controller = new AbortController();
         const started = Date.now();
+        const smart = searchParams.get('smart')==='1' || searchParams.has('ref_payco') || searchParams.has('x_ref_payco');
+        let attempts = 0;
         const confirm = async () => {
             if (!txId && !ref) { setPaymentState('failed'); return; }
             try {
 // LEGACY-WOMPI | SC1 | INICIO · Seleccionar confirmación según el retorno.
 //                 const response = await fetch('/api/wompi/confirm', {
 // LEGACY-WOMPI | SC1 | FIN
-                const smart = searchParams.get('smart')==='1' || searchParams.has('ref_payco');
+                attempts++;
                 const response = await fetch(smart?'/api/davipay/status':'/api/wompi/confirm', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(smart?{reference:ref,refPayco:searchParams.get('ref_payco')}:{ transactionId: txId, reference: ref }), signal: controller.signal,
+                    body: JSON.stringify(smart?{reference:ref,refPayco:searchParams.get('ref_payco') || searchParams.get('x_ref_payco')}:{ transactionId: txId, reference: ref }), signal: AbortSignal.any([controller.signal,AbortSignal.timeout(15000)]),
                 });
                 const result = await response.json();
                 if (cancelled) return;
                 if (response.ok && result.ok === true) {
                     setPaymentState('approved');
-                    clearCart?.();
+                    void clearCart();
                     return;
                 }
+                if (smart && response.ok && result.test === true && result.status === 'APPROVED') {
+                    setPaymentState('test');
+                    return;
+                }
+                if (smart && response.ok && result.retry === true && ['DECLINED','FAILED'].includes(result.status)
+                    && Number.isSafeInteger(result.total) && result.total > 0) {
+                    setRetry({query,total:result.total});
+                    setPaymentState('failed');
+                    return;
+                }
+                if (smart && [400,403,409,429].includes(response.status)) { setPaymentState('unknown'); return; }
                 if (['DECLINED', 'ERROR', 'VOIDED', 'FAILED'].includes(result.status)) { setPaymentState('failed'); return; }
                 setPaymentState('pending');
             } catch { if (!cancelled) setPaymentState('pending'); }
+            if (cancelled) return;
+            if (smart && (attempts >= 5 || Date.now()-started >= 45000)) {
+                setPaymentState('unknown');
+                return;
+            }
             if (!cancelled && Date.now() - started < 2 * 60_000) timeout = setTimeout(confirm, 3000);
         };
-        timeout = setTimeout(confirm, 0);
+        timeout = setTimeout(() => {
+            setRetry(null);
+            setPaymentState('checking');
+            void confirm();
+        }, 0);
         return () => { cancelled = true; clearTimeout(timeout); controller.abort(); };
-    }, [searchParams, clearCart]);
+    }, [query]);
 
     const copiarReferencia = () => {
         if (typeof navigator !== 'undefined' && navigator.clipboard) {
@@ -66,8 +94,17 @@ function GraciasContent() {
 
     if (paymentState !== 'approved') return (
         <main className="mx-auto min-h-screen max-w-xl px-6 py-20 text-center text-ink space-y-6">
-            <h1 className="font-display text-3xl font-bold">{paymentState === 'failed' ? 'El pago no fue aprobado' : 'Estamos verificando tu pago'}</h1>
-            <p>{paymentState === 'failed' ? 'Conservamos tu carrito. Revisa el estado del pedido antes de intentar otro pago.' : 'La aprobación aún no está confirmada. Si ya autorizaste el pago, espera y consulta el estado antes de volver a pagar.'}</p>
+            <h1 className="font-display text-3xl font-bold">{
+                paymentState === 'test' ? 'Prueba aprobada' :
+                paymentState === 'unknown' ? 'Pago sin confirmar' :
+                paymentState === 'failed' ? 'El pago no fue aprobado' : 'Estamos verificando tu pago'
+            }</h1>
+            <p>{paymentState === 'test' ? 'La prueba terminó sin aprobar una venta real. Conservamos tu carrito.' :
+                paymentState === 'failed' && retry?.query === query ? 'Conservamos tu carrito. Puedes volver a pagar este pedido.' :
+                'Conservamos tu carrito. Consulta el estado de tu pedido antes de intentar otro pago.'}</p>
+            {paymentState === 'failed' && retry?.query === query &&
+                <SmartCheckout key={query} reference={referencia} total={retry.total} city={searchParams.get('city') || ''}/>}
+            {paymentState === 'unknown' && <button className="underline" onClick={()=>window.location.reload()}>Volver a verificar</button>}
             <p>Referencia: {referencia}</p>
             <Link className="inline-block underline" href={`/rastreo?ref=${encodeURIComponent(referencia)}`}>Consultar mi pedido</Link>
         </main>

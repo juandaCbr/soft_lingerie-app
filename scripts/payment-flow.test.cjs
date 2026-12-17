@@ -1,3 +1,4 @@
+// SC1. Reproducir respuestas de prueba de DaviPay con datos sintéticos. Nunca emitir pagos reales.
 // SC1. Verificar que producción tampoco admita una selección explícita de la pasarela retirada.
 // SC1. Aislar Smart Checkout con dobles HTTP y Supabase. Sin sesiones ni cobros externos.
 // Fase 14.8. Probar el selector privado con el arnés local y sin servicios externos.
@@ -556,6 +557,57 @@ function smartHarness(change={},env={}) {
       throw Error('Destino inesperado');
     }});
 }
+const checkSC = (h,refPayco) => h.load('app/api/davipay/status/route.ts').POST(
+  request({reference:ref,refPayco},{cookie:proof()}));
+const rejectedSC = {...txSC,x_response:'Rechazada',x_cod_response:'2',x_transaction_state:'Rechazada',
+  x_cod_transaction_state:'2',x_errorcode:'04',x_test_request:'TRUE'};
+
+test('SC1 un aviso de rechazo firmado y HTTP 200 con status false no liberan la reserva',async()=>{
+  const h=smartHarness({},{DAVIPAY_PAYMENT_MODE:'test'});
+  h.state.transacciones_pago.ambiente='test';
+  h.state.smartFetch=()=>Response.json({status:false,message:'Error de datos o conexión.',data:{status:'error'}});
+  const notice=noticeSC(rejectedSC);
+  const res=await h.load('app/api/davipay/confirmation/route.ts').GET(
+    new Request(notice.url+'?'+await notice.text()));
+  assert.equal(res.status,503);
+  assert.equal((await checkSC(h,'12345')).status,202);
+  assert.equal(h.state.transacciones_pago.estado,'CREATED');
+  assert.equal(h.state.rpcs.length,0);
+});
+test('SC1 rechazo consultado permite recuperar el mismo pedido sin referencia de retorno',async()=>{
+  const h=smartHarness({},{DAVIPAY_PAYMENT_MODE:'test'});
+  h.state.transacciones_pago.ambiente='test';
+  h.state.smartFetch=()=>Response.json({status:true,data:rejectedSC});
+  assert.equal((await h.load('app/api/davipay/confirmation/route.ts').POST(noticeSC(rejectedSC))).status,200);
+  assert.deepEqual(await (await checkSC(h,null)).json(),{ok:false,status:'DECLINED',test:true,retry:true,total:41000});
+  assert.equal(h.state.calls.length,1);
+  assert.deepEqual(h.state.rpcs.map(r=>r.name),['registrar_evento_pago']);
+  h.state.transacciones_pago.en_revision=true;
+  assert.equal((await checkSC(h,null)).status,202);
+  Object.assign(h.state.transacciones_pago,{en_revision:false,estado:'CREATED',id_externo:null});
+  assert.equal((await checkSC(h,null)).status,202);
+});
+test('SC1 retorno con referencia alternativa exige coincidencia en la consulta independiente',async()=>{
+  const h=smartHarness({},{DAVIPAY_PAYMENT_MODE:'test'});
+  h.state.transacciones_pago.ambiente='test';
+  h.state.smartFetch=()=>Response.json({success:true,data:{...rejectedSC,ref_payco:'browser'}});
+  assert.equal((await checkSC(h,'other')).status,202);
+  assert.equal(h.state.rpcs.length,0);
+  assert.equal((await (await checkSC(h,'browser')).json()).retry,true);
+  assert.equal(h.state.calls.at(-1).url,'https://secure.epayco.co/validation/v1/reference/browser');
+});
+test('SC1 aprobación textual de prueba nunca acredita venta y las contradicciones no habilitan reintentos',async()=>{
+  const h=smartHarness({x_test_request:'TRUE',x_transaction_state:'Aceptada'},{DAVIPAY_PAYMENT_MODE:'test'});
+  h.state.transacciones_pago.ambiente='test';
+  assert.deepEqual(await (await checkSC(h,'12345')).json(),{ok:false,status:'APPROVED',test:true});
+  assert.deepEqual(h.state.rpcs.map(r=>r.name),['registrar_evento_pago']);
+  for (const change of [{x_cod_respuesta:2},{x_transaction_state:'Rechazada'},{x_cod_transaction_state:2},
+    {x_response:'Rechazada',x_cod_response:2,x_transaction_state:'Aceptada'}]) {
+    const f=smartHarness(change);
+    assert.equal((await checkSC(f,'12345')).status,202);
+    assert.equal(f.state.transacciones_pago.estado,'PENDING');
+  }
+});
 test('SC1 el pedido usa referencia neutral y el servidor decide importe y factura sin Wompi',async()=>{
   const h=smartHarness();
   const saved=await h.load('app/api/checkout/order/route.ts').POST(request({formData:form,lines:[line]}));

@@ -1,4 +1,5 @@
-﻿// SC1. Coordina Smart Checkout con sesiones firmadas, catálogo, historial y aprobación atómica.
+// SC1. Recuperar el último intento verificado del pedido firmado. No liberar reservas por errores de consulta.
+// SC1. Coordina Smart Checkout con sesiones firmadas, catálogo, historial y aprobación atómica.
 // Solo servidor. El navegador no decide el monto, la factura, el estado ni el ambiente.
 import 'server-only';
 import { randomUUID } from 'node:crypto';
@@ -23,7 +24,7 @@ const pending = () => json({ok:false,status:'PENDING'},202);
 
 // La respuesta firmada identifica la transacción. El estado se lee por un canal independiente.
 async function reconcile(db:DB,config:SmartConfig,ref:string,order?:string,notice?:NonNullable<ReturnType<typeof signedNotice>>) {
-  const evidence = await lookupSmart(config,ref);
+  const evidence = await lookupSmart(config,ref,notice?.ref);
   const invoice = evidence.attemptReference;
   if (notice && (notice.invoice!==invoice || notice.tx!==evidence.transactionId || notice.amount!==evidence.amount.pesos)) throw Error();
   const {data:t,error} = await db.from('transacciones_pago')
@@ -70,9 +71,28 @@ export async function smartRequest(req:Request,start:boolean) {
     if (!start && row.estado_pago==='APROBADO' && !config.test) return json({ok:true,status:'APPROVED'});
     if (row.estado_pago!=='PENDIENTE') return json({error:'El pedido ya no está pendiente.'},409);
     if (!start) {
-      if (!validPayco(refPayco)) return pending();
-      const status = await reconcile(db,config,refPayco,reference);
-      return json({ok:status==='APPROVED'&&!config.test,status,test:config.test});
+      // El SDK puede cerrarse sin referencia. Un webhook ya verificado sigue siendo válido.
+      if (validPayco(refPayco)) {
+        try {
+          const status = await reconcile(db,config,refPayco,reference);
+          if (status==='APPROVED' && !config.test) return json({ok:true,status,test:false});
+        } catch {
+          // Una consulta fallida no invalida un resultado persistido por el otro canal.
+        }
+      }
+      // Un retorno antiguo nunca debe ofrecer un reintento sobre una reserva más reciente.
+      const {data:last,error:readError} = await db.from('transacciones_pago')
+        .select('estado,id_externo,en_revision,metodo,ambiente,proveedor,comercio,monto_cop,referencia_pedido')
+        .eq('referencia_pedido',reference).order('id',{ascending:false}).limit(1).maybeSingle();
+      if (readError || !last || last.referencia_pedido!==reference || last.en_revision ||
+          last.metodo!=='HOSTED' || last.ambiente!==config.environment || last.proveedor!==provider ||
+          last.comercio!==config.merchantId || Number(last.monto_cop)!==Number(row.monto_total) ||
+          !validPayco(last.id_externo)) return pending();
+      if (last.estado==='APPROVED' && config.test) return json({ok:false,status:'APPROVED',test:true});
+      if (last.estado==='DECLINED' || last.estado==='FAILED') {
+        return json({ok:false,status:last.estado,test:config.test,retry:true,total:Number(last.monto_cop)});
+      }
+      return pending();
     }
     if (!allowPaymentRequest('smart-order:'+reference,3,900000)) return json({error:'Demasiados intentos para el pedido.'},429);
     const lines = row.detalle_compra.filter((l:{es_envio?:boolean})=>!l.es_envio);
@@ -99,7 +119,7 @@ export async function smartNotice(req:Request) {
     if (raw.length>32768) return json({ok:false},413);
     const notice = signedNotice(config,new URLSearchParams(raw));
     if (!notice) return json({ok:false},401);
-    await reconcile(dbClient(),config,notice.ref,undefined,notice);
+    await reconcile(dbClient(),config,notice.lookup,undefined,notice);
     return json({ok:true});
   } catch { return json({ok:false},503); }
 }

@@ -1,4 +1,5 @@
-﻿// SC1. Probar el botón alojado en Edge sin red, con SDK, router y sesión ficticios.
+// SC1. Probar retorno y reintento en Edge con respuestas locales. Sin contactar a la tienda.
+// SC1. Probar el botón alojado en Edge sin red, con SDK, router y sesión ficticios.
 // Solo el identificador del pedido sale del componente. Un callback no aprueba la venta.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -9,18 +10,24 @@ import { build } from 'esbuild';
 const { chromium } = createRequire(import.meta.url)(join(tmpdir(),'soft-checkout-preview/node_modules/playwright-core'));
 const bundle = await build({bundle:true,write:false,jsx:'automatic',platform:'browser',
   plugins:[{name:'next-test',setup(builder){
+    builder.onResolve({filter:/^(next\/link|@\/context\/CartContext|@\/components\/ui\/CieloRosa)$/},args=>({path:args.path,namespace:'ui'}));
+    builder.onLoad({filter:/.*/,namespace:'ui'},()=>({contents:
+      'export default function Link(){return null};export function CieloRosa(){return null};export const useCart=()=>({clearCart(){window.cleared=true}});'}));
     builder.onResolve({filter:/^next\/(script|navigation)$/},args=>({path:args.path,namespace:'stub'}));
     builder.onLoad({filter:/.*/,namespace:'stub'},args=>({contents:args.path==='next/script'
       ? 'export default function Script({src,onReady}){window.src=src;queueMicrotask(onReady);return null;}'
-      : 'export const useRouter=()=>({replace:path=>window.destination=path});'}));
+      : 'export const useSearchParams=()=>new URL(window.destination,location.origin).searchParams;export const useRouter=()=>({replace:path=>window.destination=path});'}));
   }}],
   stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
     import {createRoot} from 'react-dom/client';
     import {SmartCheckout} from './components/checkout/SmartCheckout';
+    import Gracias from './app/gracias/page';
     window.opens=0;
     window.ePayco={checkout:{configure(options){window.options=options;
       return {setHooks(hooks){window.hooks=hooks},open(){window.opens++}};}}};
-    createRoot(document.querySelector('main')).render(<SmartCheckout reference="SOFT-1796396400000-demo"
+    const root=createRoot(document.querySelector('main'));
+    window.result=()=>root.render(<Gracias/>);
+    root.render(<SmartCheckout reference="SOFT-1796396400000-demo"
       total={41000} city="Valledupar" edit={()=>{}}/>);
   `}});
 const browser = await chromium.launch({channel:'msedge',headless:true});
@@ -49,5 +56,30 @@ try {
   await page.evaluate(()=>window.hooks.onResponse({ref_payco:'123',status:'APPROVED'}));
   assert.equal(await page.evaluate(()=>window.destination),'/gracias?smart=1&ref=SOFT-1796396400000-demo&city=Valledupar&ref_payco=123');
   assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
+  await page.evaluate(()=>window.hooks.onResponse({data:{ref_payco:'browser'},x_ref_payco:'fallback'}));
+  assert.match(await page.evaluate(()=>window.destination),/ref_payco=browser$/);
+  let checks=0;
+  let status={ok:false,status:'PENDING'};
+  await page.route('**/api/davipay/status',route=>{
+    checks++;
+    return route.fulfill({json:status});
+  });
+  await page.evaluate(()=>{
+    const timer=window.setTimeout;
+    window.setTimeout=(fn,ms,...args)=>timer(fn,ms===3000?10:ms,...args);
+    window.result();
+  });
+  await page.getByText('Pago sin confirmar').waitFor();
+  assert.equal(checks,5);
+  assert.equal(await pay.count(),0);
+  status={ok:false,status:'DECLINED',retry:true,total:41000};
+  await page.evaluate(()=>{window.destination+='&consulta=1';window.result()});
+  await pay.click();
+  await page.waitForFunction(()=>window.opens===3);
+  assert.deepEqual(requests[1],requests[0]);
+  status={ok:false,status:'APPROVED',test:true};
+  await page.evaluate(()=>{window.hooks.onResponse({});window.result()});
+  await page.getByText('Prueba aprobada').waitFor();
+  assert.equal(await page.evaluate(()=>Boolean(window.cleared)),false);
   console.log('Smart Checkout · Edge sin red OK');
 } finally { await browser.close(); }

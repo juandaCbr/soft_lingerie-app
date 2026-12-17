@@ -1,4 +1,5 @@
-﻿// Smart Checkout SC1. Adaptador de sesiones y comprobación independiente en ePayco.
+// SC1. Contrastar referencias y estados del proveedor. Un error HTTP o lógico nunca habilita otro pago.
+// Smart Checkout SC1. Adaptador de sesiones y comprobación independiente en ePayco.
 // Usa autenticación Apify y COP del motor. No registrar respuestas, llaves ni sesiones.
 import 'server-only';
 import { createHash, timingSafeEqual } from 'node:crypto';
@@ -38,29 +39,48 @@ export function signedNotice(config:SmartConfig, fields:URLSearchParams) {
       !/^[1-9]\d{0,15}(\.00?)?$/.test(amount) || !/^[a-f0-9]{64}$/i.test(signature)) return null;
   const hash = createHash('sha256').update([config.merchantId,config.signingKey,ref,tx,amount,'COP'].join('^')).digest();
   if (!timingSafeEqual(hash,Buffer.from(signature,'hex'))) return null;
-  return {ref,tx,invoice,amount:Number(amount)};
+  const lookup = get('ref_payco');
+  return {ref,lookup:validPayco(lookup) ? lookup : ref,tx,invoice,amount:Number(amount)};
+}
+
+// No aceptar estados contradictorios aunque uno de los campos indique éxito.
+function verifiedOutcome(d: Record<string, unknown>): PaymentObservation['outcome'] {
+  const pending = {status:'PENDING',reason:'VERIFICATION_REQUIRED'} as const;
+  const label = d.x_response;
+  if (label !== 'Aceptada' && label !== 'Rechazada' && label !== 'Fallida') return pending;
+  const code = {Aceptada:'1',Rechazada:'2',Fallida:'4'}[label];
+  const codes = [d.x_cod_response,d.x_cod_respuesta,d.x_cod_transaction_state];
+  if (codes.some(value => value != null && String(value) !== code) ||
+      (d.x_respuesta != null && d.x_respuesta !== label) ||
+      (d.x_transaction_state != null && d.x_transaction_state !== label && String(d.x_transaction_state) !== code)) {
+    return pending;
+  }
+  if (label === 'Aceptada') return {status:'APPROVED'};
+  return {status:label === 'Rechazada' ? 'DECLINED' : 'FAILED'};
 }
 
 // La firma del aviso no cubre estado ni factura. Consultar siempre al proveedor antes de aprobar.
-export async function lookupSmart(config:SmartConfig, ref:string):Promise<PaymentObservation> {
+export async function lookupSmart(config:SmartConfig, ref:string, signedRef?:string):Promise<PaymentObservation> {
   if (!validPayco(ref)) throw Error('Referencia inválida');
   const response = await fetch('https://secure.epayco.co/validation/v1/reference/'+ref,{
-    ...options(),headers:{Accept:'application/json'}});
+    ...options(),headers:{Accept:'application/json','Content-Type':'application/json'}});
   if (!response.ok) throw Error('Consulta no disponible');
   const body = await response.json();
-  const d = body?.data;
-  if (body?.success!==true || !d || String(d.x_cust_id_cliente)!==config.merchantId ||
-      String(d.x_ref_payco)!==ref || !validInvoice(d.x_id_invoice) || d.x_currency_code!=='COP' ||
+  // El proveedor puede responder HTTP 200 con status:false y data.description.
+  if (!body || (body.success !== true && body.status !== true) ||
+      (body.success != null && body.success !== true) || (body.status != null && body.status !== true)) {
+    throw Error('Verificación no disponible');
+  }
+  const d = body.data;
+  if (!d || String(d.x_cust_id_cliente)!==config.merchantId ||
+      !validPayco(String(d.x_ref_payco??'')) ||
+      (signedRef != null && String(d.x_ref_payco)!==signedRef) ||
+      (String(d.x_ref_payco)!==ref && String(d.ref_payco??'')!==ref) ||
+      !validInvoice(d.x_id_invoice) || d.x_currency_code!=='COP' ||
       String(d.x_test_request).toLowerCase()!==String(config.test) ||
       !/^[1-9]\d{0,15}(\.00?)?$/.test(String(d.x_amount)) ||
       !validPayco(String(d.x_transaction_id??''))) throw Error('Evidencia incompleta');
-  const code = String(d.x_cod_response??d.x_cod_respuesta??'');
-  const accepted = d.x_response==='Aceptada' && (code==='' || code==='1') &&
-    (d.x_transaction_state==null || String(d.x_transaction_state)==='1');
   return { provider:'davipay-smart',environment:config.environment,merchantId:config.merchantId,
     attemptReference:d.x_id_invoice,transactionId:String(d.x_transaction_id),amount:cop(Number(d.x_amount)),
-    outcome:accepted?{status:'APPROVED'}:
-      d.x_response==='Rechazada' && (code==='' || code==='2')?{status:'DECLINED'}:
-      d.x_response==='Fallida' && (code==='' || code==='4')?{status:'FAILED'}:
-      {status:'PENDING',reason:'VERIFICATION_REQUIRED'} };
+    outcome:verifiedOutcome(d) };
 }

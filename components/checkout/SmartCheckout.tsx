@@ -1,9 +1,25 @@
-﻿// SC1. Botón del checkout alojado. Usa el SDK v2 oficial y la sesión privada del pedido.
+// SC1. Extraer solo la referencia del SDK. Un reintento reutiliza el pedido firmado, nunca la sesión anterior.
+// SC1. Botón del checkout alojado. Usa el SDK v2 oficial y la sesión privada del pedido.
 // Nunca recibe tarjetas ni toma la respuesta del navegador como aprobación.
 'use client';
 import Script from 'next/script';
 import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+
+// El evento no acredita un cobro. Solo permite consultar la referencia en el servidor.
+function browserReference(value:unknown):string {
+  const candidates:unknown[] = [value];
+  if (value && typeof value==='object') {
+    const result = value as Record<string,unknown>;
+    const data = result.data as Record<string,unknown> | undefined;
+    candidates.push(result.ref_payco,data?.ref_payco,result.x_ref_payco,data?.x_ref_payco);
+  }
+  for (const ref of candidates) {
+    if ((typeof ref==='string' || (typeof ref==='number' && Number.isSafeInteger(ref))) &&
+        /^[\w-]{1,128}$/.test(String(ref))) return String(ref);
+  }
+  return '';
+}
 
 type Session = {sessionId:string;test:boolean};
 type SDK = { checkout:{configure(options:Session & {type:'onpage'}):{
@@ -11,7 +27,7 @@ type SDK = { checkout:{configure(options:Session & {type:'onpage'}):{
   open():void;
 }}};
 
-export function SmartCheckout({reference,total,city,edit}:{reference:string;total:number;city:string;edit:()=>void}) {
+export function SmartCheckout({reference,total,city,edit}:{reference:string;total:number;city:string;edit?:()=>void}) {
   const router = useRouter();
   const active = useRef(false);
   const session = useRef<Session|null>(null);
@@ -44,9 +60,10 @@ export function SmartCheckout({reference,total,city,edit}:{reference:string;tota
       const checkout = sdk.checkout.configure({...session.current,type:'onpage'});
       checkout.setHooks({
         onResponse(value) {
-          const data = value as {ref_payco?:unknown;x_ref_payco?:unknown}|null;
-          const ref = String(data?.ref_payco??data?.x_ref_payco??'');
-          router.replace(destination+(/^[\w-]{1,128}$/.test(ref)?'&ref_payco='+encodeURIComponent(ref):''));
+          const ref = browserReference(value);
+          // Forzar una consulta nueva incluso si el segundo retorno tampoco trae referencia.
+          const retry = edit ? '' : '&consulta='+Date.now();
+          router.replace(destination+retry+(ref?'&ref_payco='+encodeURIComponent(ref):''));
         },
         onClosed:close,
         onErrors(){close();setMessage('DaviPay no completó el proceso. Consulta el estado antes de volver a pagar.');},
@@ -66,7 +83,7 @@ export function SmartCheckout({reference,total,city,edit}:{reference:string;tota
       {busy?'Abriendo DaviPay…':'Pagar $'+total.toLocaleString('es-CO')+' COP'}</button>
     {message && <p role="alert">{message}</p>}
     {started ? <a href={destination} className="block underline">Verificar mi pago</a> :
-      <button onClick={edit} className="underline">Editar envío</button>}
+      edit && <button onClick={edit} className="underline">Editar envío</button>}
     <p className="break-all text-sm">Pedido {reference}</p>
   </section>;
 }

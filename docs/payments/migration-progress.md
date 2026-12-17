@@ -1,9 +1,11 @@
-<!-- SC1. Seguimiento de Smart Checkout y acceso de prueba. Depende de Supabase, Apify y Next. No activar live. -->
+<!-- SC1. Estado del retorno y confirmación con DaviPay, Supabase y Next. Conservar mantenimiento y test. -->
 # Soft Lingerie · DaviPay Smart Checkout
 
-**17 de diciembre de 2026.** El propietario aplicó SC1-supabase.sql y desplegó 7ac94ec de feature/davipay-smart-checkout en Contabo. Verificó mantenimiento, tres políticas, dos triggers y ambas tablas vacías. El dominio selecciona smart y redirige /checkout a mantenimiento. El VPS autenticó las llaves y creó una sesión en Apify. Falta probar el formulario, el retorno y la confirmación. Wompi descartado. No ejecutar de nuevo la instalación ni el deploy.sh anterior que clona main.
+**17 de diciembre de 2026.** El propietario aplicó SC1-supabase.sql y desplegó 60b6d66 en Contabo desde feature/davipay-smart-checkout. DAVIPAY_ADMIN_PREVIEW=true permite probar en mantenimiento con sesión de administrador y DAVIPAY_PAYMENT_MODE=test. Verificados acceso, formulario y sesión. Wompi descartado. No repetir la instalación ni ejecutar el deploy.sh que clona main.
 
-**Vista administrativa local pendiente de publicación.** Con autorización para desplegar, añadir DAVIPAY_ADMIN_PREVIEW=true solo en servidor con PAYMENT_PROVIDER=davipay-smart y DAVIPAY_PAYMENT_MODE=test. Mantener la pausa. Verificar primero en incógnito que /checkout redirige a /mantenimiento. Entrar por /login como administrador y abrir / en el mismo navegador. Usar datos de prueba. El recorrido crea un pedido pendiente e historial en la base de la tienda. Desactivar el interruptor al terminar y reiniciar el proceso. Antes de abrir, validar el proveedor y revisar los controles de acceso. Commit, push, despliegue y apertura requieren autorización expresa.
+**Incidente de prueba.** El proveedor mostró rechazo 04 para $7.500. El GET de confirmación llegó con x_ref_payco y sin ref_payco. La consulta independiente devolvió HTTP 200 con status=false y sin evidencia de transacción. El webhook respondió 503. Intento CREATED, venta pendiente y stock intacto según diagnóstico. No forzar un rechazo ni repetir el cobro. No compartir URLs, firmas ni registros crudos de Nginx.
+
+**Cambios locales pendientes de autorización.** El retorno intenta verificar la referencia y puede recuperar el último resultado verificado del mismo pedido. Cinco consultas automáticas por retorno. Una consulta fallida no autoriza aprobar ni reintentar. El rechazo o fallo confirmado permite crear otra sesión para ese pedido mediante la RPC existente. Validación local con dobles y Edge sin red. Falta comprobar el formato de una consulta exitosa real y el retorno del navegador. No atribuir el error del proveedor a una causa aún no verificada. Desactivar la vista administrativa al terminar. Commit, push, despliegue y apertura requieren autorización expresa.
 
 ## SC1 · Checkout alojado
 

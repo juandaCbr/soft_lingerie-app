@@ -1,3 +1,5 @@
+// Fase 14.9. Servir el formulario React solo tras comprobar el selector y la base temporal. Sin POST ni cobros.
+import { checkoutDocument } from './davipay-checkout.mjs';
 // Fase 14.8. Arranque aislado de Next y PostgreSQL 17 en Windows. Solo localhost.
 // Cada ejecución crea su propio clúster. Sin restaurar copias, usar Supabase ni publicar llaves.
 import { execFileSync } from 'node:child_process';
@@ -30,7 +32,7 @@ const file = name => readFileSync(join(scripts,name),'utf8');
 let pgPort;
 let started = false;
 let app;
-let handler;
+let handler, renderCheckout;
 let stopping = false;
 const server = createServer((req,res) => {
   // Ninguna ruta de administración, catálogo, carrito o cobro está disponible en esta fase.
@@ -40,6 +42,17 @@ const server = createServer((req,res) => {
     return;
   }
   if (!handler) return res.writeHead(503).end();
+  if (req.url === '/checkout') {
+    // Verificar el estado en cada visita. La solicitud interna siempre va al propio puerto de loopback.
+    const unavailable = () => res.writeHead(503,{'Cache-Control':'no-store'}).end('Simulación no disponible.');
+    return fetch('http://'+host+':'+server.address().port+'/api/checkout/provider',
+      {redirect:'error',signal:AbortSignal.timeout(8000)}).then(async response => {
+      if (!response.ok) return unavailable();
+      const state = await response.json();
+      if (!renderCheckout || state.provider !== 'davipay' || !state.simulation || !state.database) return unavailable();
+      renderCheckout(res);
+    }).catch(unavailable);
+  }
   return handler(req,res);
 });
 
@@ -117,8 +130,24 @@ try {
   handler = app.getRequestHandler();
   const status = await fetch(origin+'/api/checkout/provider');
   assert.deepEqual(await status.json(),{provider:'davipay',simulation:true,database:{products:2,units:12,orders:1}});
+  const item = JSON.parse(query(`select json_build_object('nombre',p.nombre,'precio',p.precio,
+    'quantity',(v.detalle_compra->0->>'quantity')::int) from ventas_realizadas v
+    join productos p on p.id=(v.detalle_compra->0->>'id')::int
+    where v.referencia_pedido='SOFT-1796396400000-local'`,'service_role'));
+  renderCheckout = await checkoutDocument(item);
   const page = await fetch(origin+'/checkout',{headers:{accept:'text/html'}});
-  assert.match(await page.text(),/PostgreSQL local · 2 productos · 12 unidades/);
+  // LEGACY-WOMPI | FASE 14.9 | INICIO · La pantalla de estado se conserva en /api/checkout/provider.
+  // assert.match(await page.text(),/PostgreSQL local · 2 productos · 12 unidades/);
+  // LEGACY-WOMPI | FASE 14.9 | FIN
+  assert.equal(page.status,200);
+  assert.match(await page.text(),/Conjunto de prueba/);
+  assert.match(page.headers.get('content-security-policy'),/form-action 'none'/);
+  if (process.argv.includes('--browser-check') && check) {
+    const { verifyCheckout } = await import('../tests/payments/preview/local-checkout.mjs');
+    await verifyCheckout(origin);
+    assert.equal(query('select count(*) from transacciones_pago','service_role'),'0');
+    assert.equal(query('select sum(stock_talla) from producto_tallas','service_role'),'12');
+  }
   for (const path of ['/api/checkout/order','/api/pagos','/api/wompi/confirm','/admin']) {
     assert.equal((await fetch(origin+path,{method:'POST'})).status,403);
   }
@@ -128,10 +157,12 @@ try {
     started = false;
     // Una desconexión nunca deriva hacia Supabase ni devuelve estadísticas obsoletas.
     assert.equal((await fetch(origin+'/api/checkout/provider')).status,503);
+    assert.equal((await fetch(origin+'/checkout')).status,503);
     await stop(0);
   }
   console.log('Ctrl+C detiene la simulación y descarta los datos temporales.');
 } catch (error) {
   console.error('No se pudo iniciar la simulación local.',error.code ?? error.name);
+  if (check && (error.name === 'TimeoutError' || error.name === 'AssertionError')) console.error(error.message.slice(0,350));
   await stop(1);
 }

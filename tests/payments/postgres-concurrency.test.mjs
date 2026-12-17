@@ -1,3 +1,4 @@
+// SC1. Ensayar también la instalación Supabase UUID en otra base del clúster temporal de psql.
 // SC1. Probar el método alojado en PostgreSQL temporal con identificadores ficticios. Sin red externa.
 // Fase 14.7. Prueba opcional con Edge y SDK temporal. Solo clúster local, esbuild y psql sin red externa.
 import { build } from 'esbuild';
@@ -311,6 +312,62 @@ test('PostgreSQL temporal: concurrencia, permisos y recuperación', async t => {
         assert.equal(await query('select stock,stock_talla from productos,producto_tallas'),'5|5');
       });
     }
+    await t.test('SC1 UUID: reversión, historial, RLS y descuento único', async () => {
+      await query('create database smart_uuid');
+      const run = sql => query('\\connect smart_uuid\n' + sql);
+      const install = readFileSync('scripts/sql/instalacion/SC1-supabase.sql', 'utf8');
+      await run( `
+        create schema auth;
+        create function auth.uid() returns uuid language sql as $$
+          select current_setting('request.jwt.claim.sub',true)::uuid $$;
+        grant usage on schema auth to anon, authenticated;
+        create table perfiles(id uuid primary key, es_admin boolean);
+        insert into perfiles values ('00000000-0000-0000-0000-000000000001',true);
+        grant select on perfiles to anon, authenticated;
+        create table productos(id integer primary key, stock integer);
+        create table producto_tallas(producto_id integer, talla_id integer, stock_talla integer, primary key(producto_id,talla_id));
+        create function recalcular_stock_producto(integer) returns void language sql as 'select 1';
+        create table ventas_realizadas(id uuid primary key default gen_random_uuid(), fecha timestamptz not null default now(),
+          ciudad text, estado_pago text, monto_total numeric, numero_guia text, email_cliente text, empresa_envio text,
+          detalle_compra jsonb, nombre_cliente text, direccion_envio text, estado_logistico text, referencia_wompi text,
+          stock_descontado boolean not null default false, telefono_cliente text, documento_cliente text);
+        alter table ventas_realizadas enable row level security;
+        create policy anterior on ventas_realizadas for all using(true) with check(true);
+        grant select,insert,update,delete on ventas_realizadas to anon, authenticated, service_role;
+        insert into ventas_realizadas(referencia_wompi,estado_pago) values ('historico','ENTREGADO');
+        insert into productos values(1,3);
+        insert into producto_tallas values(1,1,3);`);
+      for (const file of ['fixtures/descontar-stock-pedido-original.sql','sql/2026-12-04-stock-venta-atomico.sql']) {
+        await run(readFileSync(join('scripts',file),'utf8'));
+      }
+      const history = "select to_jsonb(v)-'referencia_pedido' from ventas_realizadas v where referencia_wompi='historico'";
+      const before = await run(history);
+      await assert.rejects(run(install.replace(/^commit;/m,'select 1/0;')), /division by zero/);
+      assert.equal(await run("select to_regclass('transacciones_pago') is null"),'t');
+      await run(install);
+      await assert.rejects(run(install), /Historial existente/);
+      for (const role of ['anon','authenticated']) {
+        const prefix = 'set role '+role+'; ';
+        await assert.rejects(run(prefix+'insert into ventas_realizadas default values'), /row-level security/);
+        assert.equal(await run(prefix+"update ventas_realizadas set ciudad='x' returning id"),'');
+        assert.equal(await run(prefix+'delete from ventas_realizadas returning id'),'');
+      }
+      const server = sql => run('set role service_role; '+sql);
+      const uuid = await server(`insert into ventas_realizadas(referencia_pedido,estado_pago,monto_total,detalle_compra)
+        values ('sc','PENDIENTE',7500,'[{"id":1,"talla_id":1,"quantity":2}]') returning id`);
+      assert.equal(await run(`set role authenticated; set request.jwt.claim.sub='00000000-0000-0000-0000-000000000001';
+        update ventas_realizadas set ciudad='Valledupar' where referencia_pedido='sc' returning id`),uuid);
+      await server(`select iniciar_intento_pago_verificado('sc','a','davipay-smart','demo','live','HOSTED',7500,to_jsonb(v))
+        from (select id,estado_pago,monto_total,email_cliente,nombre_cliente,telefono_cliente,documento_cliente,
+          direccion_envio,ciudad,detalle_compra from ventas_realizadas where referencia_pedido='sc') v`);
+      await server(event('a'));
+      assert.equal(await server("select aprobar_venta_pago('a')->>'ventaId'"),uuid);
+      const discount = "select descontar_stock_venta('"+uuid+"')->>'duplicado'";
+      assert.equal(await server(discount),'false');
+      assert.equal(await server(discount),'true');
+      assert.equal(await run('select stock,stock_talla from productos,producto_tallas'),'1|1');
+      assert.equal(await run(history),before);
+    });
   } finally {
     if (starting) ctl('stop', '-m', 'fast');
     // Solo retirar el directorio único de esta ejecución una vez detenido el servidor.

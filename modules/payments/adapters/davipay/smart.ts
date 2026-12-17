@@ -1,3 +1,4 @@
+// SC1. Verificar el aviso con el detalle autenticado de Apify. Sin datos completos no se acredita la venta.
 // SC1. Separar la clave de consulta del identificador firmado de DaviPay. Nunca inferir el estado del retorno.
 // SC1. Contrastar referencias y estados del proveedor. Un error HTTP o lógico nunca habilita otro pago.
 // Smart Checkout SC1. Adaptador de sesiones y comprobación independiente en ePayco.
@@ -6,6 +7,7 @@ import 'server-only';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { SmartConfig } from '../../server/smart-config';
 import { authenticate } from './auth';
+import { requestDetail } from './detail-transport';
 import type { PaymentObservation } from '../../core/attempt';
 import { cop } from '../../core/money';
 
@@ -40,8 +42,7 @@ export function signedNotice(config:SmartConfig, fields:URLSearchParams) {
       !/^[1-9]\d{0,15}(\.00?)?$/.test(amount) || !/^[a-f0-9]{64}$/i.test(signature)) return null;
   const hash = createHash('sha256').update([config.merchantId,config.signingKey,ref,tx,amount,'COP'].join('^')).digest();
   if (!timingSafeEqual(hash,Buffer.from(signature,'hex'))) return null;
-  const lookup = get('ref_payco');
-  return {paymentRef:ref,lookup:validPayco(lookup) ? lookup : ref,tx,invoice,amount:Number(amount)};
+  return {paymentRef:ref,tx,invoice,amount:Number(amount)};
 }
 
 // No aceptar estados contradictorios aunque uno de los campos indique éxito.
@@ -86,10 +87,34 @@ export async function lookupSmart(config:SmartConfig, lookup:string, signedRef?:
       (body.success != null && body.success !== true) || (body.status != null && body.status !== true)) {
     throw Error('Verificación no disponible');
   }
-  const d = body.data;
-  if (!d || String(d.x_cust_id_cliente)!==config.merchantId ||
+  return observation(config,body.data,lookup,signedRef);
+}
+
+function record(value:unknown):value is Record<string,unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+// Solo la referencia numérica cubierta por la firma puede iniciar esta consulta privada.
+export async function lookupSignedDetail(config:SmartConfig, paymentRef:string):Promise<PaymentObservation> {
+  const numeric = Number(paymentRef);
+  if (!/^[1-9]\d*$/.test(paymentRef) || !Number.isSafeInteger(numeric)) throw Error('Referencia inválida');
+  const token = await authenticate(config,fetch);
+  const body = await requestDetail(token,numeric);
+  if (!record(body) || body.success !== true || !record(body.data)) throw Error('Detalle no disponible');
+  const detail = body.data;
+  // El resumen y el registro de la transacción deben corresponder al mismo pago y ambiente.
+  if (String(detail.referencePayco)!==paymentRef || String(detail.test)!==(config.test?'1':'0') ||
+      detail.currency!=='COP' || !/^[1-9]\d{0,15}(\.00?)?$/.test(String(detail.amount)) ||
+      !record(detail.log) || detail.log.x_cod_response == null) throw Error('Detalle incompleto');
+  const result = observation(config,detail.log,paymentRef,paymentRef);
+  if (Number(detail.amount)!==result.amount.pesos) throw Error('Importe incompatible');
+  return result;
+}
+
+function observation(config:SmartConfig,d:unknown,lookup:string,signedRef?:string):PaymentObservation {
+  if (!record(d) || String(d.x_cust_id_cliente)!==config.merchantId ||
       !matchesReference(lookup,d,signedRef) ||
-      !validInvoice(d.x_id_invoice) || d.x_currency_code!=='COP' ||
+      typeof d.x_id_invoice!=='string' || !validInvoice(d.x_id_invoice) || d.x_currency_code!=='COP' ||
       String(d.x_test_request).toLowerCase()!==String(config.test) ||
       !/^[1-9]\d{0,15}(\.00?)?$/.test(String(d.x_amount)) ||
       !validPayco(String(d.x_transaction_id??''))) throw Error('Evidencia incompleta');

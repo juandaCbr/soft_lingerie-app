@@ -1,11 +1,9 @@
-<!-- SC1. Estado del retorno y confirmación con DaviPay, Supabase y Next. Conservar mantenimiento y test. -->
+<!-- SC1. Seguimiento de Smart Checkout en Contabo. Depende de Apify y Supabase. Mantener test y mantenimiento. -->
 # Soft Lingerie · DaviPay Smart Checkout
 
-**17 de diciembre de 2026.** El propietario aplicó SC1-supabase.sql y desplegó bf6d8a5 en Contabo desde feature/davipay-smart-checkout. DAVIPAY_ADMIN_PREVIEW=true permite probar en mantenimiento con sesión de administrador y DAVIPAY_PAYMENT_MODE=test. Verificados acceso, formulario y sesión. Wompi descartado. No repetir la instalación ni ejecutar el deploy.sh que clona main.
+**17 de diciembre de 2026.** El propietario aplicó SC1-supabase.sql y desplegó 253bdba. Probó la tienda con DAVIPAY_ADMIN_PREVIEW=true y DAVIPAY_PAYMENT_MODE=test durante mantenimiento. El rechazo de tarjeta quedó registrado en DECLINED. El intento DaviPlata informó Fallida y la consulta autenticada manual por referencia corta lo corroboró. El último estado conocido en Supabase para ese intento es CREATED. No volver a cobrar ni modificarlo manualmente.
 
-**Incidente de prueba.** El proveedor mostró rechazo 04 para $7.500. El GET de confirmación llegó con x_ref_payco y sin ref_payco. La consulta independiente devolvió HTTP 200 con status=false y sin evidencia de transacción. El webhook respondió 503. Intento CREATED, venta pendiente y stock intacto según diagnóstico. No forzar un rechazo ni repetir el cobro. No compartir URLs, firmas ni registros crudos de Nginx.
-
-**SC1 · Referencias separadas.** En el VPS la consulta del retorno de 24 caracteres recuperó el rechazo de prueba. La respuesta identificó el pago con el x_ref_payco de 9 caracteres del aviso. Coincidieron factura y transacción. Se admite el retorno sin eco del localizador y se conserva el contraste con el pedido o aviso firmado. Si solo llega el identificador corto y la consulta falla, el pedido sigue pendiente. No se ha resuelto la confirmación automática en ese caso. Sin pruebas locales por indicación del propietario. Validar en el VPS en modo test antes de considerar live.
+**SC1 · Confirmación sin navegador.** El webhook verifica la firma y consulta GET /transaction/detail de Apify con Bearer y filtro JSON referencePayco. El navegador mantiene la consulta por referencia larga. Contrastar la evidencia antes de registrar. Ante fallo de verificación el webhook devuelve 503. No registrar datos personales, firmas, tokens ni URL completas. Sin pruebas locales por instrucción del propietario. Pendiente de comprobar el nuevo flujo en VPS con modo test. No usar el deploy.sh que clona main ni volver a ejecutar el SQL de instalación. La apertura y la activación live requieren autorización expresa.
 
 ## SC1 · Checkout alojado
 

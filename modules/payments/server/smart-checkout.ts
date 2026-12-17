@@ -1,3 +1,4 @@
+// SC1. Webhook por detalle Apify y retorno por consulta pública. Ambos pasan por el mismo historial idempotente.
 // SC1. Vincular la consulta de DaviPay al pedido autorizado o al aviso firmado. Fallar cerrado sin evidencia.
 // SC1. Recuperar el último intento verificado del pedido firmado. No liberar reservas por errores de consulta.
 // SC1. Coordina Smart Checkout con sesiones firmadas, catálogo, historial y aprobación atómica.
@@ -13,7 +14,7 @@ import { readSession, sessionFields } from '../../checkout/server/session';
 import { quoteOrder } from '../../checkout/server/quote';
 import { evaluateObservation } from '../core/observation';
 import { cop } from '../core/money';
-import { openSession, lookupSmart, signedNotice, validPayco } from '../adapters/davipay/smart';
+import { openSession, lookupSignedDetail, lookupSmart, signedNotice, validPayco } from '../adapters/davipay/smart';
 import { smartConfig, type SmartConfig } from './smart-config';
 
 const dbClient = () => createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!,process.env.SUPABASE_SERVICE_ROLE_KEY!,
@@ -26,7 +27,7 @@ const pending = () => json({ok:false,status:'PENDING'},202);
 // La respuesta firmada identifica la transacción. El estado se lee por un canal independiente.
 async function reconcile(db:DB,config:SmartConfig,lookup:string,order?:string,notice?:NonNullable<ReturnType<typeof signedNotice>>) {
   if (!order && !notice) throw Error('Falta el pedido o el aviso firmado');
-  const evidence = await lookupSmart(config,lookup,notice?.paymentRef);
+  const evidence = notice ? await lookupSignedDetail(config,notice.paymentRef) : await lookupSmart(config,lookup);
   const invoice = evidence.attemptReference;
   if (notice && (notice.invoice!==invoice || notice.tx!==evidence.transactionId || notice.amount!==evidence.amount.pesos)) throw Error();
   const {data:t,error} = await db.from('transacciones_pago')
@@ -121,7 +122,7 @@ export async function smartNotice(req:Request) {
     if (raw.length>32768) return json({ok:false},413);
     const notice = signedNotice(config,new URLSearchParams(raw));
     if (!notice) return json({ok:false},401);
-    await reconcile(dbClient(),config,notice.lookup,undefined,notice);
+    await reconcile(dbClient(),config,notice.paymentRef,undefined,notice);
     return json({ok:true});
   } catch { return json({ok:false},503); }
 }

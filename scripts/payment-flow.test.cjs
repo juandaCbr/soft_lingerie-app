@@ -1,3 +1,4 @@
+// SC1. Aislar el transporte HTTPS de detalle de Apify para que el arnés nunca contacte al proveedor.
 // SC1. Reproducir respuestas de prueba de DaviPay con datos sintéticos. Nunca emitir pagos reales.
 // SC1. Verificar que producción tampoco admita una selección explícita de la pasarela retirada.
 // SC1. Aislar Smart Checkout con dobles HTTP y Supabase. Sin sesiones ni cobros externos.
@@ -61,6 +62,11 @@ function harness(options = {}) {
         ...db, auth: { getUser: async () => ({ data: { user: { id: 'admin-demo' } } }) },
       }) };
       if (id === 'server-only') return {};
+      if (id === './detail-transport') return { requestDetail: (token,reference) => {
+        assert.equal(token,'token-test');
+        assert.equal(reference,12345);
+        return state.detail;
+      } };
       if (id === '@supabase/supabase-js') return { createClient: () => db };
       if (id === 'next/server') return { NextResponse: { json(data, init) {
         const res = Response.json(data, init);
@@ -540,6 +546,8 @@ function smartHarness(change={},env={}) {
     comercio:'123',ambiente:'live',proveedor:'davipay-smart',monto_cop:41000};
   let applied=false;
   return harness({env:{...envSC,...env},productos:[product],ventas_realizadas:order,transacciones_pago:attempt,
+    detail:{success:true,data:{referencePayco:12345,amount:41000,currency:'COP',
+      test:env.DAVIPAY_PAYMENT_MODE==='test'?1:0,log:{...txSC,...change}}},
     smartRpc(name,args) {
       if (name==='registrar_evento_pago') {
         attempt.estado=args.p_estado;attempt.id_externo=args.p_externo;attempt.version++;
@@ -565,7 +573,8 @@ const rejectedSC = {...txSC,x_response:'Rechazada',x_cod_response:'2',x_transact
 test('SC1 un aviso de rechazo firmado y HTTP 200 con status false no liberan la reserva',async()=>{
   const h=smartHarness({},{DAVIPAY_PAYMENT_MODE:'test'});
   h.state.transacciones_pago.ambiente='test';
-  h.state.smartFetch=()=>Response.json({status:false,message:'Error de datos o conexión.',data:{status:'error'}});
+  h.state.detail={status:false,message:'Error de datos o conexión.',data:{status:'error'}};
+  h.state.smartFetch=url=>Response.json(url.endsWith('/login')?{token:'token-test'}:h.state.detail);
   const notice=noticeSC(rejectedSC);
   const res=await h.load('app/api/davipay/confirmation/route.ts').GET(
     new Request(notice.url+'?'+await notice.text()));
@@ -577,7 +586,7 @@ test('SC1 un aviso de rechazo firmado y HTTP 200 con status false no liberan la 
 test('SC1 rechazo consultado permite recuperar el mismo pedido sin referencia de retorno',async()=>{
   const h=smartHarness({},{DAVIPAY_PAYMENT_MODE:'test'});
   h.state.transacciones_pago.ambiente='test';
-  h.state.smartFetch=()=>Response.json({status:true,data:rejectedSC});
+  h.state.detail.data.log=rejectedSC;
   assert.equal((await h.load('app/api/davipay/confirmation/route.ts').POST(noticeSC(rejectedSC))).status,200);
   assert.deepEqual(await (await checkSC(h,null)).json(),{ok:false,status:'DECLINED',test:true,retry:true,total:41000});
   assert.equal(h.state.calls.length,1);

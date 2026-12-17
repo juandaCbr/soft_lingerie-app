@@ -1,9 +1,9 @@
-<!-- SC1. Seguimiento de Smart Checkout en Contabo. Depende de Apify y Supabase. Mantener test y mantenimiento. -->
+<!-- SC1. Seguimiento del webhook con Apify, PM2 y Supabase. Mantener pausa y test. -->
 # Soft Lingerie · DaviPay Smart Checkout
 
-**17 de diciembre de 2026.** El propietario aplicó SC1-supabase.sql y desplegó 253bdba. Probó la tienda con DAVIPAY_ADMIN_PREVIEW=true y DAVIPAY_PAYMENT_MODE=test durante mantenimiento. El rechazo de tarjeta quedó registrado en DECLINED. El intento DaviPlata informó Fallida y la consulta autenticada manual por referencia corta lo corroboró. El último estado conocido en Supabase para ese intento es CREATED. No volver a cobrar ni modificarlo manualmente.
+**17 de diciembre de 2026.** El propietario aplicó SC1-supabase.sql y desplegó 1b7d2e6 en Contabo. Vista administrativa activa durante mantenimiento con DAVIPAY_PAYMENT_MODE=test. Tarjeta DECLINED y DaviPlata FAILED tras reprocesar los avisos. PSE DECLINED tras el retorno. Dos avisos automáticos respondieron 503 y las consultas manuales posteriores funcionaron. Causa aún desconocida. Falta validar aprobación y confirmación automática.
 
-**SC1 · Confirmación sin navegador.** El webhook verifica la firma y consulta GET /transaction/detail de Apify con Bearer y filtro JSON referencePayco. El navegador mantiene la consulta por referencia larga. Contrastar la evidencia antes de registrar. Ante fallo de verificación el webhook devuelve 503. No registrar datos personales, firmas, tokens ni URL completas. Sin pruebas locales por instrucción del propietario. Pendiente de comprobar el nuevo flujo en VPS con modo test. No usar el deploy.sh que clona main ni volver a ejecutar el SQL de instalación. La apertura y la activación live requieren autorización expresa.
+**SC1 · Recuperación y diagnóstico.** Cancelada con x_cod_transaction_state 11 y campos coherentes permite reintentar. El webhook puede reconsultar Apify dos veces tras fallos temporales. Si la versión del intento cambió, releer una vez antes de registrar. Buscar [davipay:confirmation] en PM2. No compartir logs crudos, firmas ni datos de clientes. Sin pruebas locales por instrucción del propietario. Validar en VPS en test. No ejecutar de nuevo el SQL ni el deploy.sh que clona main. Reprocesar avisos, abrir la tienda o activar live requiere autorización específica.
 
 ## SC1 · Checkout alojado
 

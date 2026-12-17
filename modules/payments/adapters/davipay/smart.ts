@@ -1,3 +1,4 @@
+// SC1. Reconsultar solo lecturas temporales de Apify. Cancelada exige estado 11 y evidencia coherente.
 // SC1. Verificar el aviso con el detalle autenticado de Apify. Sin datos completos no se acredita la venta.
 // SC1. Separar la clave de consulta del identificador firmado de DaviPay. Nunca inferir el estado del retorno.
 // SC1. Contrastar referencias y estados del proveedor. Un error HTTP o lógico nunca habilita otro pago.
@@ -8,6 +9,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import type { SmartConfig } from '../../server/smart-config';
 import { authenticate } from './auth';
 import { requestDetail } from './detail-transport';
+import { reportVerification, VerificationError } from './verification-error';
 import type { PaymentObservation } from '../../core/attempt';
 import { cop } from '../../core/money';
 
@@ -49,8 +51,9 @@ export function signedNotice(config:SmartConfig, fields:URLSearchParams) {
 function verifiedOutcome(d: Record<string, unknown>): PaymentObservation['outcome'] {
   const pending = {status:'PENDING',reason:'VERIFICATION_REQUIRED'} as const;
   const label = d.x_response;
-  if (label !== 'Aceptada' && label !== 'Rechazada' && label !== 'Fallida') return pending;
-  const code = {Aceptada:'1',Rechazada:'2',Fallida:'4'}[label];
+  if (label !== 'Aceptada' && label !== 'Rechazada' && label !== 'Fallida' && label !== 'Cancelada') return pending;
+  const code = {Aceptada:'1',Rechazada:'2',Fallida:'4',Cancelada:'11'}[label];
+  if (label === 'Cancelada' && String(d.x_cod_transaction_state)!=='11') return pending;
   const codes = [d.x_cod_response,d.x_cod_respuesta,d.x_cod_transaction_state];
   if (codes.some(value => value != null && String(value) !== code) ||
       (d.x_respuesta != null && d.x_respuesta !== label) ||
@@ -58,6 +61,7 @@ function verifiedOutcome(d: Record<string, unknown>): PaymentObservation['outcom
     return pending;
   }
   if (label === 'Aceptada') return {status:'APPROVED'};
+  if (label === 'Cancelada') return {status:'CANCELLED'};
   return {status:label === 'Rechazada' ? 'DECLINED' : 'FAILED'};
 }
 
@@ -97,17 +101,42 @@ function record(value:unknown):value is Record<string,unknown> {
 // Solo la referencia numérica cubierta por la firma puede iniciar esta consulta privada.
 export async function lookupSignedDetail(config:SmartConfig, paymentRef:string):Promise<PaymentObservation> {
   const numeric = Number(paymentRef);
-  if (!/^[1-9]\d*$/.test(paymentRef) || !Number.isSafeInteger(numeric)) throw Error('Referencia inválida');
-  const token = await authenticate(config,fetch);
-  const body = await requestDetail(token,numeric);
-  if (!record(body) || body.success !== true || !record(body.data)) throw Error('Detalle no disponible');
+  if (!/^[1-9]\d*$/.test(paymentRef) || !Number.isSafeInteger(numeric)) throw new VerificationError('reference');
+  // Un único token por aviso. Nunca repetir la creación de sesión, el cobro ni escrituras desde aquí.
+  let token:string | undefined;
+  const waits = [500,1500];
+  for (let attempt=0; ; attempt++) {
+    try {
+      if (!token) {
+        let http:number | undefined;
+        try {
+          token = await authenticate(config,async (url,init) => {
+            const response = await fetch(url,{...init,signal:AbortSignal.timeout(4000)});
+            http = response.status;
+            return response;
+          });
+        } catch {
+          throw new VerificationError('auth',http===undefined || http===408 || http===429 || http>=500,http);
+        }
+      }
+      return readDetail(config,paymentRef,await requestDetail(token,numeric));
+    } catch (error) {
+      if (!(error instanceof VerificationError) || !error.temporary || attempt>=waits.length) throw error;
+      reportVerification(error,true);
+      await new Promise(resolve=>setTimeout(resolve,waits[attempt]));
+    }
+  }
+}
+
+function readDetail(config:SmartConfig,paymentRef:string,body:unknown):PaymentObservation {
+  if (!record(body) || body.success !== true || !record(body.data)) throw new VerificationError('detail',true);
   const detail = body.data;
+  if (!record(detail.log) || detail.log.x_cod_response == null) throw new VerificationError('log',true);
   // El resumen y el registro de la transacción deben corresponder al mismo pago y ambiente.
   if (String(detail.referencePayco)!==paymentRef || String(detail.test)!==(config.test?'1':'0') ||
-      detail.currency!=='COP' || !/^[1-9]\d{0,15}(\.00?)?$/.test(String(detail.amount)) ||
-      !record(detail.log) || detail.log.x_cod_response == null) throw Error('Detalle incompleto');
+      detail.currency!=='COP' || !/^[1-9]\d{0,15}(\.00?)?$/.test(String(detail.amount))) throw new VerificationError('summary');
   const result = observation(config,detail.log,paymentRef,paymentRef);
-  if (Number(detail.amount)!==result.amount.pesos) throw Error('Importe incompatible');
+  if (Number(detail.amount)!==result.amount.pesos) throw new VerificationError('amount');
   return result;
 }
 
@@ -117,7 +146,7 @@ function observation(config:SmartConfig,d:unknown,lookup:string,signedRef?:strin
       typeof d.x_id_invoice!=='string' || !validInvoice(d.x_id_invoice) || d.x_currency_code!=='COP' ||
       String(d.x_test_request).toLowerCase()!==String(config.test) ||
       !/^[1-9]\d{0,15}(\.00?)?$/.test(String(d.x_amount)) ||
-      !validPayco(String(d.x_transaction_id??''))) throw Error('Evidencia incompleta');
+      !validPayco(String(d.x_transaction_id??''))) throw new VerificationError('evidence');
   return { provider:'davipay-smart',environment:config.environment,merchantId:config.merchantId,
     attemptReference:d.x_id_invoice,transactionId:String(d.x_transaction_id),amount:cop(Number(d.x_amount)),
     outcome:verifiedOutcome(d) };

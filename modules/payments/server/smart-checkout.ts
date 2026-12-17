@@ -1,3 +1,4 @@
+// SC1. Resolver carreras de versión entre webhook y retorno con Supabase. Registrar solo causas técnicas en PM2.
 // SC1. Webhook por detalle Apify y retorno por consulta pública. Ambos pasan por el mismo historial idempotente.
 // SC1. Vincular la consulta de DaviPay al pedido autorizado o al aviso firmado. Fallar cerrado sin evidencia.
 // SC1. Recuperar el último intento verificado del pedido firmado. No liberar reservas por errores de consulta.
@@ -16,6 +17,8 @@ import { evaluateObservation } from '../core/observation';
 import { cop } from '../core/money';
 import { openSession, lookupSignedDetail, lookupSmart, signedNotice, validPayco } from '../adapters/davipay/smart';
 import { smartConfig, type SmartConfig } from './smart-config';
+import { reportVerification, VerificationError } from '../adapters/davipay/verification-error';
+import type { PaymentObservation } from '../core/attempt';
 
 const dbClient = () => createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!,process.env.SUPABASE_SERVICE_ROLE_KEY!,
   {auth:{persistSession:false,autoRefreshToken:false}});
@@ -29,29 +32,48 @@ async function reconcile(db:DB,config:SmartConfig,lookup:string,order?:string,no
   if (!order && !notice) throw Error('Falta el pedido o el aviso firmado');
   const evidence = notice ? await lookupSignedDetail(config,notice.paymentRef) : await lookupSmart(config,lookup);
   const invoice = evidence.attemptReference;
-  if (notice && (notice.invoice!==invoice || notice.tx!==evidence.transactionId || notice.amount!==evidence.amount.pesos)) throw Error();
+  if (notice && (notice.invoice!==invoice || notice.tx!==evidence.transactionId || notice.amount!==evidence.amount.pesos)) {
+    throw new VerificationError('notice');
+  }
+  const {status,orderReference} = await persistObservation(db,evidence,order);
+  // La RPC de aprobación sigue siendo la única que autoriza la primera notificación y el inventario.
+  if (!config.test && status==='APPROVED') {
+    const result = await approveOrder(db,invoice).catch(()=>{throw new VerificationError('approval');});
+    if (result.primera) {
+      try { await enviarNotificacionAdmin('Pago DaviPay confirmado · '+orderReference+' · $'+evidence.amount.pesos+' COP'); }
+      catch { throw new VerificationError('notification'); }
+    }
+    if (result.stockPendiente) throw new VerificationError('stock');
+  }
+  return status;
+}
+
+async function persistObservation(db:DB,evidence:PaymentObservation,order?:string,reloaded=false):Promise<{status:PaymentObservation['outcome']['status'];orderReference:string}> {
+  const invoice = evidence.attemptReference;
   const {data:t,error} = await db.from('transacciones_pago')
     .select('referencia_pedido,referencia_intento,estado,version,monto_cop,id_externo,en_revision,metodo,ambiente,proveedor,comercio')
     .eq('referencia_intento',invoice).maybeSingle();
-  if (error || !t || t.en_revision || t.metodo!=='HOSTED' || (order && order!==t.referencia_pedido)) throw Error();
+  if (error) throw new VerificationError('attempt_read');
+  if (!t) throw new VerificationError('attempt_missing');
+  if (t.en_revision) throw new VerificationError('attempt_review');
+  if (t.metodo!=='HOSTED' || (order && order!==t.referencia_pedido)) throw new VerificationError('attempt_mismatch');
   const decision = evaluateObservation({provider:t.proveedor,environment:t.ambiente,merchantId:t.comercio,
     attemptReference:t.referencia_intento,orderReference:t.referencia_pedido,method:'HOSTED',
     status:t.estado,transactionId:t.id_externo??undefined,amount:cop(Number(t.monto_cop))},evidence);
-  if (decision.type==='REVIEW') throw Error();
-  const outcome = decision.type==='ACCEPT'?decision.outcome:evidence.outcome;
-  if (decision.type==='ACCEPT') {
-    const saved = await db.rpc('registrar_evento_pago',{p_intento:invoice,p_version:t.version,
-      p_estado:outcome.status,p_externo:evidence.transactionId,p_revision:null,
-      p_motivo:outcome.status==='PENDING'?outcome.reason:null});
-    if (saved.error || !saved.data) throw Error();
+  if (decision.type==='REVIEW') throw new VerificationError('conflict');
+  const orderReference = t.referencia_pedido;
+  if (decision.type==='IGNORE') return {status:evidence.outcome.status,orderReference};
+  const outcome = decision.outcome;
+  const saved = await db.rpc('registrar_evento_pago',{p_intento:invoice,p_version:t.version,
+    p_estado:outcome.status,p_externo:evidence.transactionId,p_revision:null,
+    p_motivo:outcome.status==='PENDING'?outcome.reason:null});
+  // Si ganó el otro canal, evaluar la misma evidencia una vez más sin consultar de nuevo a DaviPay.
+  if (saved.error?.message==='Versión desactualizada') {
+    if (reloaded) throw new VerificationError('version');
+    return persistObservation(db,evidence,order,true);
   }
-  // Reintentar la aplicación si falló después de persistir la aprobación. La RPC comprueba conflictos.
-  if (!config.test && outcome.status==='APPROVED') {
-    const result = await approveOrder(db,invoice);
-    if (result.primera) await enviarNotificacionAdmin('Pago DaviPay confirmado · '+t.referencia_pedido+' · $'+evidence.amount.pesos+' COP').catch(()=>false);
-    if (result.stockPendiente) throw Error();
-  }
-  return outcome.status;
+  if (saved.error || !saved.data) throw new VerificationError('event_write');
+  return {status:outcome.status,orderReference};
 }
 
 export async function smartRequest(req:Request,start:boolean) {
@@ -92,7 +114,7 @@ export async function smartRequest(req:Request,start:boolean) {
           last.comercio!==config.merchantId || Number(last.monto_cop)!==Number(row.monto_total) ||
           !validPayco(last.id_externo)) return pending();
       if (last.estado==='APPROVED' && config.test) return json({ok:false,status:'APPROVED',test:true});
-      if (last.estado==='DECLINED' || last.estado==='FAILED') {
+      if (last.estado==='DECLINED' || last.estado==='FAILED' || last.estado==='CANCELLED') {
         return json({ok:false,status:last.estado,test:config.test,retry:true,total:Number(last.monto_cop)});
       }
       return pending();
@@ -114,7 +136,10 @@ export async function smartRequest(req:Request,start:boolean) {
 
 export async function smartNotice(req:Request) {
   const config = smartConfig();
-  if (!config) return json({ok:false},503);
+  if (!config) {
+    reportVerification(new VerificationError('config'));
+    return json({ok:false},503);
+  }
   if (req.method==='POST' && !req.headers.get('content-type')?.toLowerCase().startsWith('application/x-www-form-urlencoded')) return json({ok:false},415);
   if (Number(req.headers.get('content-length'))>32768) return json({ok:false},413);
   try {
@@ -124,5 +149,8 @@ export async function smartNotice(req:Request) {
     if (!notice) return json({ok:false},401);
     await reconcile(dbClient(),config,notice.paymentRef,undefined,notice);
     return json({ok:true});
-  } catch { return json({ok:false},503); }
+  } catch (error) {
+    reportVerification(error);
+    return json({ok:false},503);
+  }
 }

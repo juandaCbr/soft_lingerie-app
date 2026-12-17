@@ -1,3 +1,4 @@
+// SC1. Permitir otro intento solo si la API verificó la cancelación de este pedido.
 // SC1. Acotar consultas al servidor y permitir otro intento del mismo pedido solo tras rechazo verificado.
 // SC1. Verificar el retorno de Smart Checkout en servidor. Vaciar el carrito solo con confirmación real.
 "use client";
@@ -60,7 +61,7 @@ function GraciasContent() {
                     setPaymentState('test');
                     return;
                 }
-                if (smart && response.ok && result.retry === true && ['DECLINED','FAILED'].includes(result.status)
+                if (smart && response.ok && result.retry === true && ['DECLINED','FAILED','CANCELLED'].includes(result.status)
                     && Number.isSafeInteger(result.total) && result.total > 0) {
                     setRetry({query,total:result.total});
                     setPaymentState('failed');

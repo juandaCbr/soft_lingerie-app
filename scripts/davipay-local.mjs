@@ -1,3 +1,4 @@
+// Fase 14.12. Contrastar las compras de Edge con PostgreSQL temporal. Sin escrituras externas.
 // Fase 14.11. Registrar operaciones ficticias y servir el panel de solo lectura dentro del clúster temporal.
 import {localOrders} from './davipay-orders.mjs';
 // Fase 14.10. Cargar el simulador con esbuild solo en Node. POST limitado al mismo origen, sin cobros ni escrituras.
@@ -207,11 +208,21 @@ try {
     assert.equal(soldOut.status,409);
     assert.equal(query(`select count(*),count(*) filter(where estado_pago='APROBADO'),
       count(*) filter(where stock_descontado),count(distinct referencia_intento)
-      from ventas_realizadas join transacciones_pago using(referencia_pedido)`,'service_role'),'8|5|5|8');
+      from ventas_realizadas join transacciones_pago using(referencia_pedido)`,'service_role'),'10|5|5|10');
+    assert.equal(query(`select sum(monto_total) filter(where stock_descontado),
+      count(*) filter(where monto_total=41000), count(*) filter(where monto_total=54900),
+      count(*) filter(where stock_descontado is distinct from (estado='APPROVED') or monto_cop<>monto_total or en_revision)
+      from ventas_realizadas join transacciones_pago using(referencia_pedido)`,'service_role'),'232800|5|5|0');
+    assert.equal(query(`select string_agg(stock_talla::text,',' order by producto_id,talla_id)
+      from producto_tallas`,'service_role'),'0,3,4');
     assert.equal(query('select sum(stock_talla) from producto_tallas','service_role'),'7');
     assert.equal(query('select stock from productos where id=1','service_role'),'3');
-    assert.equal(query('select count(*) from ventas_realizadas','service_role'),'9');
-    assert.equal(query('select count(*) from eventos_pago','service_role'),'28');
+    // LEGACY-WOMPI | FASE 14.12 | INICIO · Diez operaciones, tres pendientes y la plantilla inicial.
+    // assert.equal(query('select count(*) from ventas_realizadas','service_role'),'9');
+    // assert.equal(query('select count(*) from eventos_pago','service_role'),'28');
+    // LEGACY-WOMPI | FASE 14.12 | FIN
+    assert.equal(query('select count(*) from ventas_realizadas','service_role'),'11');
+    assert.equal(query('select count(*) from eventos_pago','service_role'),'33');
   }
   for (const path of ['/api/checkout/order','/api/pagos','/api/wompi/confirm','/admin']) {
     assert.equal((await fetch(origin+path,{method:'POST'})).status,403);

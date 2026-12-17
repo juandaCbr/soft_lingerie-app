@@ -1,9 +1,9 @@
-<!-- Fase 14.11. Resumen de la migración y pruebas locales. Depende de Git y la guía de DaviPay. No habilitar cobros. -->
+<!-- Fase 14.12. Resumen de la migración y pruebas locales. Depende de Git y la guía de DaviPay. No habilitar cobros. -->
 # Soft Lingerie · Wompi a DaviPay
 
-**Estado al 17 de diciembre de 2026.** Rama `feature/migracion-pagos-davipay`. Fases 0–14.10 publicadas hasta `d5fb47c`. La fase 14 fue auditoría, sin retirar Wompi. Fase 14.11 implementada localmente, pendiente de autorización para commit y push. Revisar `git status -sb` y `git log -1 --oneline`. Incluir archivos nuevos, nunca el .env privado.
+**Estado al 17 de diciembre de 2026.** Rama `feature/migracion-pagos-davipay`. Fases 0–14.11 publicadas hasta `3e83ca9`. La fase 14 fue auditoría, sin retirar Wompi. Fase 14.12 de pruebas integrales locales completada, pendiente de autorización para commit y push. Revisar `git status -sb` y `git log -1 --oneline`. Incluir archivos nuevos, nunca el .env privado.
 
-**Siguiente decisión.** Publicar 14.11 solo con autorización. Solicitar autorización independiente para 14.12 (pruebas completas de compra en navegador). No usar backup_completo dentro del mismo proyecto para pruebas de escritura. Verificar coincidencia local/remota antes de solicitar la siguiente fase. El despliegue (15) sigue bloqueado. No activar pagos, cambiar el dashboard, aplicar SQL remoto ni intervenir en producción. Solo consultas de lectura autorizadas. Una fase por vez, consultar decisiones clave y conservar código anterior según AGENTS.md.
+**Siguiente decisión.** Publicar 14.12 solo con autorización. Esperar respuesta de soporte y autorización independiente antes de cualquier prueba con el proveedor. No usar backup_completo dentro del mismo proyecto para pruebas de escritura. Verificar coincidencia local/remota antes de solicitar la siguiente fase. El despliegue (15) sigue bloqueado. No activar pagos, cambiar el dashboard, aplicar SQL remoto ni intervenir en producción. Solo consultas de lectura autorizadas. Una fase por vez, consultar decisiones clave y conservar código anterior según AGENTS.md.
 
 ## Selector local
 
@@ -17,7 +17,7 @@
 
 scripts/fixtures/davipay-orders.sql es exclusivo del clúster temporal. Nunca aplicar en Supabase. Como en la prueba de concurrencia, usa la etiqueta sintética live con proveedor simulator y comercio local-only para ejercitar la aprobación original sin alterar protecciones. No copia datos personales. Guarda zona de envío, importe y canal. Sin notificaciones ni transacciones reales.
 
-Pasaron 117 pruebas de regresión, 82 TypeScript, tsc, ESLint y `node scripts/davipay-local.mjs --check --browser-check` (Edge a 390 y 1280 px, Playwright Core en %TEMP%/soft-checkout-preview/node_modules). Ocho pedidos nuevos, cinco aprobados, cinco descuentos, 28 eventos y siete unidades restantes pese a las repeticiones. Se rechazó otro inicio al agotarse la talla.
+14.12. Pasaron 117 pruebas de regresión, tsc, ESLint y `node scripts/davipay-local.mjs --check --browser-check` con Playwright Core temporal. Edge recorrió el checkout desde el artículo ficticio hasta el comprobante y el panel, con cinco pedidos en Valledupar (390 px, $41.000 cada uno) y cinco en Medellín (1280 px, $54.900 cada uno). Los cuatro canales tuvieron aprobaciones. Tres de las cinco aprobaciones pasaron por pendiente. Dos rechazos, dos errores y una cancelación sin descuento. El panel y PostgreSQL coincidieron en $232.800 COP aprobados, diez pedidos nuevos, 33 eventos y cinco descuentos pese a los reenvíos. Inventario final por talla 0, 3 y 4. Se bloqueó el inicio sin stock. Sin transacciones externas ni carrito real.
 
 Con `npm run dev` el Supabase configurado es remoto. El selector no aísla catálogo, carrito autenticado ni administración. No se modificó .env ni se accedió a datos remotos. Pasaron 117 pruebas de scripts, historial y admin, tsc, ESLint y comprobaciones en Next con localhost y 127.0.0.1 en puerto temporal.
 

@@ -1,3 +1,5 @@
+// Fase 14.11. Registrar operaciones ficticias y servir el panel de solo lectura dentro del clúster temporal.
+import {localOrders} from './davipay-orders.mjs';
 // Fase 14.10. Cargar el simulador con esbuild solo en Node. POST limitado al mismo origen, sin cobros ni escrituras.
 import {build} from 'esbuild';
 import {createRequire} from 'node:module';
@@ -34,7 +36,7 @@ const file = name => readFileSync(join(scripts,name),'utf8');
 let pgPort;
 let started = false;
 let app;
-let handler, renderCheckout, simulate;
+let handler, renderCheckout, simulate, orders;
 async function handleSimulation(req,res,origin) {
   res.setHeader('Cache-Control','no-store');
   if (!simulate || req.headers.origin!==origin || req.headers['content-type']!=='application/json') {
@@ -49,9 +51,16 @@ async function handleSimulation(req,res,origin) {
     const status = await fetch(origin+'/api/checkout/provider',{redirect:'error',signal:AbortSignal.timeout(8000)});
     const state = await status.json();
     if (!status.ok || state.provider!=='davipay' || !state.simulation || !state.database) return res.writeHead(503).end();
-    const result = await simulate(JSON.parse(body));
-    res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(result));
-  } catch {
+    // LEGACY-WOMPI | FASE 14.11 | INICIO · Registrar el resultado del simulador, nunca el estado del cliente.
+    // const result = await simulate(JSON.parse(body));
+    // LEGACY-WOMPI | FASE 14.11 | FIN
+    const input = JSON.parse(body);
+    const result = await simulate(input);
+    const receipt = orders.record(input,result);
+    if (receipt.unavailable) return res.writeHead(409).end();
+    res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({...result,...receipt}));
+  } catch (error) {
+    if (check) console.error(error.stderr?.toString().split('\n')[0] ?? error.name);
     res.writeHead(400).end();
   }
 }
@@ -60,6 +69,10 @@ const server = createServer((req,res) => {
   const address = host+':'+server.address().port;
   if (req.headers.host===address && req.method==='POST' && req.url==='/simulation') {
     return handleSimulation(req,res,'http://'+address);
+  }
+  if (req.headers.host===address && req.method==='GET' && req.url==='/admin' && orders) {
+    try { return orders.admin(res); }
+    catch { return res.writeHead(503).end('Panel local no disponible.'); }
   }
   // El resto de las rutas conserva el aislamiento de 14.8.
   if (req.headers.host !== host+':'+server.address().port || req.method !== 'GET' ||
@@ -160,9 +173,15 @@ try {
     'quantity',(v.detalle_compra->0->>'quantity')::int) from ventas_realizadas v
     join productos p on p.id=(v.detalle_compra->0->>'id')::int
     where v.referencia_pedido='SOFT-1796396400000-local'`,'service_role'));
+  query(file('fixtures/davipay-orders.sql'));
   const modulePath = join(root,'simulator.cjs');
   await build({entryPoints:['scripts/davipay-simulation.ts'],bundle:true,platform:'node',outfile:modulePath});
-  simulate = createRequire(import.meta.url)(modulePath).localSimulation(item.precio*item.quantity);
+  // LEGACY-WOMPI | FASE 14.11 | INICIO · Compartir el resumen con el panel local.
+  // simulate = createRequire(import.meta.url)(modulePath).localSimulation(item.precio*item.quantity);
+  // LEGACY-WOMPI | FASE 14.11 | FIN
+  const engine = createRequire(import.meta.url)(modulePath);
+  simulate = engine.localSimulation(item.precio*item.quantity);
+  orders = localOrders(query,engine.paymentSummary);
   renderCheckout = await checkoutDocument(item);
   const page = await fetch(origin+'/checkout',{headers:{accept:'text/html'}});
   // LEGACY-WOMPI | FASE 14.9 | INICIO · La pantalla de estado se conserva en /api/checkout/provider.
@@ -175,9 +194,24 @@ try {
     Origin:'https://example.invalid'},body:'{}'})).status,403);
   if (process.argv.includes('--browser-check') && check) {
     const { verifyCheckout } = await import('../tests/payments/preview/local-checkout.mjs');
-    await verifyCheckout(origin);
-    assert.equal(query('select count(*) from transacciones_pago','service_role'),'0');
-    assert.equal(query('select sum(stock_talla) from producto_tallas','service_role'),'12');
+    await verifyCheckout(origin).catch(error=>{
+      console.error(error.message.slice(0,300),error.stack?.split('\n').find(line=>line.includes('local-checkout.mjs')));
+      throw error;
+    });
+    // LEGACY-WOMPI | FASE 14.11 | INICIO · Ahora cada simulación tiene un pedido local.
+    // assert.equal(query('select count(*) from transacciones_pago','service_role'),'0');
+    // assert.equal(query('select sum(stock_talla) from producto_tallas','service_role'),'12');
+    // LEGACY-WOMPI | FASE 14.11 | FIN
+    const soldOut = await fetch(origin+'/simulation',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},
+      body:JSON.stringify({id:crypto.randomUUID(),op:'start',shipping:'national',scenario:'aprobado',channel:'CARD'})});
+    assert.equal(soldOut.status,409);
+    assert.equal(query(`select count(*),count(*) filter(where estado_pago='APROBADO'),
+      count(*) filter(where stock_descontado),count(distinct referencia_intento)
+      from ventas_realizadas join transacciones_pago using(referencia_pedido)`,'service_role'),'8|5|5|8');
+    assert.equal(query('select sum(stock_talla) from producto_tallas','service_role'),'7');
+    assert.equal(query('select stock from productos where id=1','service_role'),'3');
+    assert.equal(query('select count(*) from ventas_realizadas','service_role'),'9');
+    assert.equal(query('select count(*) from eventos_pago','service_role'),'28');
   }
   for (const path of ['/api/checkout/order','/api/pagos','/api/wompi/confirm','/admin']) {
     assert.equal((await fetch(origin+path,{method:'POST'})).status,403);

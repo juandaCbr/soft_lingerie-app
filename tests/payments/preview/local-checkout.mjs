@@ -1,3 +1,4 @@
+// Fase 14.11. Verificar comprobantes, panel local y descuentos sin duplicar ventas al repetir la confirmación.
 // Fase 14.10. Verificar los cuatro flujos en Edge. Solo POST al simulador y sin datos del comprador.
 // Fase 14.9. Prueba el lanzador con Edge y Playwright Core temporal. Solo navegación local y datos ficticios.
 import assert from 'node:assert/strict';
@@ -11,10 +12,15 @@ export async function verifyCheckout(origin) {
   const browser = await chromium.launch({channel:'msedge',headless:true});
   try {
     for (const width of [390,1280]) {
-      const page = await browser.newPage({viewport:{width,height:880},serviceWorkers:'block'});
+      // LEGACY-WOMPI | FASE 14.11 | INICIO · El panel y el checkout comparten contexto.
+      // const page = await browser.newPage({viewport:{width,height:880},serviceWorkers:'block'});
+      // LEGACY-WOMPI | FASE 14.11 | FIN
+      const context = await browser.newContext({viewport:{width,height:880},serviceWorkers:'block'});
+      const page = await context.newPage();
       page.setDefaultTimeout(5000);
       const errors = [];
       const channels = [];
+      let last;
       page.on('pageerror',e=>errors.push(e.name));
       page.on('console',msg=>{if(msg.type()==='error')errors.push(msg.text().slice(0,90));});
       await page.route('**/*',route=>{
@@ -22,6 +28,7 @@ export async function verifyCheckout(origin) {
         if (req.url()===origin+'/checkout' && req.method()==='GET') return route.continue();
         if (req.url()===origin+'/simulation' && req.method()==='POST') {
           const data = req.postDataJSON();
+          last=data;
           if (data.op==='start') channels.push(data.channel);
           const keys = data.op==='start' ? ['channel','id','op','scenario','shipping'] : ['id','op'];
           if (Object.keys(data).sort().join()!==keys.join()) errors.push('Campos no permitidos');
@@ -76,13 +83,28 @@ export async function verifyCheckout(origin) {
           await button('Consultar estado').click();
           await page.getByText('Pago aprobado',{exact:true}).waitFor();
         }
+        const receipt = await page.getByRole('link',{name:/Ver pedido SL-/}).getAttribute('href');
+        const repeated = await page.evaluate(async body => {
+          const response = await fetch('/simulation',{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify(body)});
+          return response.json();
+        },last);
+        assert.equal(receipt,'/admin#'+repeated.receipt);
+        const approved = ['aprobado','espera','sin-respuesta'].includes(scenario);
+        assert.equal(repeated.stockApplied,approved);
+        const admin = await page.context().newPage();
+        await admin.goto(origin+receipt);
+        const order = admin.locator('#'+repeated.receipt);
+        assert.match(await order.innerText(),approved ? /Descontado/ : /Sin descuento/);
+        await admin.close();
         await fits();
         await button('Nueva prueba').click();
       }
       values[2]='4242424242424242';
       for (const [i,value] of values.entries()) await card.nth(i).fill(value);
       await button('Validar tarjeta').click();
-      await simulate('aprobado','Autorizar con 3DS','Pago aprobado');
+      if (width===390) await simulate('aprobado','Autorizar con 3DS','Pago aprobado');
+      else await simulate('cancelado','Autorizar con 3DS','Pago cancelado');
       await button('PSE / Nequi').click();
       await page.getByLabel('Entidad financiera').selectOption('Nequi');
       await button('Validar datos').click();
@@ -98,7 +120,7 @@ export async function verifyCheckout(origin) {
       assert.deepEqual(channels,['CARD','NEQUI','PSE','DAVIPLATA']);
       assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length+document.cookie.length),0);
       assert.deepEqual(errors,[]);
-      await page.close();
+      await context.close();
     }
     console.log('Checkout local OK · 390 y 1280 px');
   } finally { await browser.close(); }

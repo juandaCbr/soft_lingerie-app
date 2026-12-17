@@ -1,3 +1,5 @@
+// Fase 14.11. Exponer el resumen administrativo al lanzador local sin cargar otro paquete.
+export { paymentSummary } from '../modules/payments/admin/summary';
 // Fase 14.10. Orquestación exclusiva del lanzador local. Los adaptadores ensayan los desafíos
 // y el simulador de Node resuelve el resultado. Sin datos personales, red externa ni escrituras.
 import { simulator } from '../tests/payments/simulator/provider';

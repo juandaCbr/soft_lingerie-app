@@ -1,5 +1,5 @@
 /**
- * Fase 14.10. Simuladores locales en /simulation. Checkout de dos pasos exclusivo del lanzador local. Usa el formulario de la tienda,
+ * Fase 14.11. Comprobante y panel de pedidos ficticios. Simuladores locales en /simulation. Checkout de dos pasos exclusivo del lanzador local. Usa el formulario de la tienda,
  * tarifas COP y validación de tarjeta con un doble local. Sin carrito remoto, SDK externo ni cobros.
  */
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
@@ -39,7 +39,7 @@ const labels = {
   APPROVED:'Pago aprobado', DECLINED:'Pago rechazado', FAILED:'Error en el pago',
   CANCELLED:'Pago cancelado', PENDING:'Pago pendiente', ACTION_REQUIRED:'Autorización de prueba',
 };
-type Result = {status:keyof typeof labels; total:number; reason?:string};
+type Result = {receipt:string; stockApplied:boolean; status:keyof typeof labels; total:number; reason?:string};
 type Channel = 'CARD'|'NEQUI'|'PSE'|'DAVIPLATA';
 const primary = 'w-full rounded-full bg-ink p-4 font-bold text-white disabled:opacity-50';
 const authorization = {
@@ -53,6 +53,7 @@ function Simulation({channel,city,total,reset,lock}: {
   const [result,setResult] = useState<Result>();
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState(false);
+  const [soldOut,setSoldOut] = useState(false);
   const [id] = useState(()=>crypto.randomUUID());
   const sending = useRef(false);
   async function send(op:'start'|'confirm'|'check') {
@@ -66,6 +67,7 @@ function Simulation({channel,city,total,reset,lock}: {
       const body = op==='start' ? {id,op,channel,scenario,shipping:esCiudadEnvioLocal(city)?'local':'national'} : {id,op};
       const response = await fetch('/simulation',{method:'POST',credentials:'omit',redirect:'error',
         headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(12000)});
+      if (response.status===409) {setSoldOut(true); return;}
       if (!response.ok) throw Error();
       const next:Result = await response.json();
       if (next.total!==total || !Object.hasOwn(labels,next.status)) throw Error();
@@ -78,7 +80,7 @@ function Simulation({channel,city,total,reset,lock}: {
     }
   }
   return <div className="grid gap-4">
-    {!result ? <>
+    {soldOut ? <p role="alert">La talla de prueba se agotó. Reinicia el entorno local para reponer el inventario.</p> : !result ? <>
       <label>Resultado de la simulación<select className={control} disabled={busy||error} value={scenario}
         onChange={event=>setScenario(event.target.value)}>
         <option value="aprobado">Aprobado</option><option value="rechazado">Rechazado</option>
@@ -99,14 +101,19 @@ function Simulation({channel,city,total,reset,lock}: {
       <div role="status" className="rounded-2xl bg-cream p-5">
         <h3 className="text-xl font-bold">{labels[result.status]}</h3>
         <p>{money(result.total)} COP · Simulación sin cobro real</p>
+        {result.status==='APPROVED' && <p className="mt-2">{result.stockApplied
+          ? 'Pedido confirmado. Se descontó una unidad del inventario local.'
+          : 'Pago simulado aprobado. El inventario requiere revisión.'}</p>}
         {result.status==='PENDING' && <p className="mt-2">{result.reason==='VERIFICATION_REQUIRED'
           ? 'No hubo respuesta. Verifica el intento sin volver a pagar.' : 'El pago está en proceso.'}</p>}
       </div>
       {result.status==='PENDING' && <button disabled={busy} className={primary} onClick={()=>send('check')}>Consultar estado</button>}
     </>}
+    {result && <a href={'/admin#'+result.receipt} target="_blank" rel="noreferrer" className="underline">
+      Ver pedido {result.receipt} en el panel local</a>}
     {busy && <p aria-live="polite">Procesando simulación…</p>}
     {error && <p role="alert">No se pudo verificar la simulación. Reintenta la misma acción.</p>}
-    <button className="underline" disabled={busy} onClick={reset}>{result||error?'Nueva prueba':'Editar datos de pago'}</button>
+    <button className="underline" disabled={busy} onClick={reset}>{result||error||soldOut?'Nueva prueba':'Editar datos de pago'}</button>
   </div>;
 }
 
@@ -182,7 +189,7 @@ function LocalCheckout({item}:{item:Item}) {
       <span className="rounded-full bg-brand-accent px-4 py-2 text-sm font-semibold">DaviPay · Simulación local</span>
     </header>
     <h1 className="text-3xl font-bold tracking-tight md:text-4xl">Finalizar compra</h1>
-    <p className="mb-6 mt-2 text-brand-dark">Usa solo datos ficticios. Esta prueba no genera pedidos ni cobros.</p>
+    <p className="mb-6 mt-2 text-brand-dark">Usa solo datos ficticios. Los pedidos y el inventario son temporales. No hay cobros reales.</p>
     <div className="grid items-start gap-6 md:grid-cols-[1.55fr_1fr]">
       <section className={box+' min-w-0'}>
         <div className="mb-6 flex items-center gap-3 text-sm font-semibold">
@@ -201,6 +208,7 @@ function LocalCheckout({item}:{item:Item}) {
         </>}
       </section>
       <aside className={box+' order-first md:sticky md:top-5 md:order-last'}>
+        <a className="mb-4 block text-sm underline" href="/admin" target="_blank" rel="noreferrer">Ver pedidos e inventario</a>
         <h2 className="mb-5 flex items-center gap-2 text-xl font-bold"><ShoppingBag size={21}/>Tu pedido</h2>
         <div className="flex justify-between gap-2"><span>{item.quantity} × {item.nombre}</span><span>{money(subtotal)}</span></div>
         <div className="mt-3 flex justify-between gap-2 text-brand-dark"><span>Envío a {form.ciudad}</span><span>{money(shipping)}</span></div>

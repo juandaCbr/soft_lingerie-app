@@ -1,11 +1,9 @@
-<!-- SC1. Compra real de alcance limitado. Depende de Supabase, DaviPay y ambos procesos PM2. No abrir al público. -->
+<!-- SC1. Conciliar el piloto con Apify y PM2 sin volver a cobrar ni levantar mantenimiento. -->
 # Soft Lingerie · DaviPay Smart Checkout
 
-**Última instalación confirmada.** El propietario aplicó SC1 y la [cola](cola-davipay.md), desplegó e4ec848 y comprobó el reprocesamiento de un rechazo PSE en test. La cola lo resolvió en una consulta sin duplicar eventos ni descontar inventario. Las dos transacciones PSE consultadas seguían rechazadas en Apify, aunque el correo del simulador indicaba aprobación. Falta verificar la aprobación real.
+**Piloto real.** f7eeca3 instalado. PSE aprobado por $7.500 COP, venta aprobada, inventario descontado, carrito limpio y aviso recibido. La cola quedó en revisión por summary. Apify devolvió test numérico 2 y registro FALSE en live, frente a 1 y TRUE en pruebas.
 
-**Compra restringida autorizada.** El propietario ejecuta scripts/deploy-davipay-pilot.sh desde un clon limpio en ~/htdocs/soft-lingerie.com.piloto con el hash de la entrega. No ejecutar deploy.sh ni repetir el SQL. Mantener el administrador autenticado y la tienda en mantenimiento. La factura fija definida en smart-config.ts usa la unicidad de referencia_intento para reservar una sola sesión por $7.500 COP con envío. No cambiar la factura ni borrar el historial. El plazo de 30 minutos limita la creación, no cancela una sesión externa. La elección de PSE y la autorización final corresponden al comprador. Usar una compra legítima. No usar BANKA ni credenciales ficticias.
-
-**Después.** Conservar la cola y el modo live restringido para recibir confirmaciones tardías. El lector también atiende la cola test. Verificar en Apify, Supabase y el panel el mismo pago, importe, ambiente, inventario y notificación. No volver a pagar si el resultado es incierto. La apertura pública y un segundo intento requieren nueva autorización. El despliegue revierte si falla el arranque. No restaurar la versión anterior después de reservar un pago real.
+**Pendiente en Contabo.** Usar scripts/deploy-davipay-fix.sh con el commit y la referencia del pago desde el clon soft-lingerie.com.verificacion. El script valida el detalle antes de activar y solicita a PM2 verificar el aviso existente. Confirmar cola resuelta y versión 2. Conservar el modo live restringido y el mantenimiento. No repetir el piloto ni el SQL. Apertura pública pendiente de autorización.
 
 ## SC1 · Checkout alojado
 

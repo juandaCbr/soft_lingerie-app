@@ -1,3 +1,4 @@
+// SC1. Indicar cobertura desde la venta autenticada sin exponer la ciudad.
 // SC1. Reservar una única factura real con la RPC atómica de Supabase antes de contactar a Apify.
 // SC1. Confirmar recepción solo tras encolar en Supabase. Reutilizar la conciliación desde el proceso PM2.
 // SC1. Resolver carreras de versión entre webhook y retorno con Supabase. Registrar solo causas técnicas en PM2.
@@ -7,6 +8,7 @@
 // SC1. Coordina Smart Checkout con sesiones firmadas, catálogo, historial y aprobación atómica.
 // Solo servidor. El navegador no decide el monto, la factura, el estado ni el ambiente.
 import 'server-only';
+import { esCiudadEnvioLocal } from '@/app/lib/checkout-config';
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { validPaymentOrigin, validPaymentReference, allowPaymentRequest, paymentClientIp } from '@/app/lib/payment-security';
@@ -97,14 +99,14 @@ export async function smartRequest(req:Request,start:boolean) {
     const {data:row,error} = await db.from('ventas_realizadas').select(sessionFields).eq('referencia_pedido',reference).maybeSingle();
     // Solo el estado cambia al confirmar. Nunca aceptar un pedido distinto con el mismo importe.
     if (error || !row || !verify({...row,estado_pago:'PENDIENTE'})) return json({error:'Pedido no autorizado.'},403);
-    if (!start && row.estado_pago==='APROBADO' && !config.test) return json({ok:true,status:'APPROVED'});
+    if (!start && row.estado_pago==='APROBADO' && !config.test) return json({ok:true,status:'APPROVED',localDelivery:esCiudadEnvioLocal(row.ciudad)});
     if (row.estado_pago!=='PENDIENTE') return json({error:'El pedido ya no está pendiente.'},409);
     if (!start) {
       // El SDK puede cerrarse sin referencia. Un webhook ya verificado sigue siendo válido.
       if (validPayco(refPayco)) {
         try {
           const status = await reconcile(db,config,refPayco,reference);
-          if (status==='APPROVED' && !config.test) return json({ok:true,status,test:false});
+          if (status==='APPROVED' && !config.test) return json({ok:true,status,test:false,localDelivery:esCiudadEnvioLocal(row.ciudad)});
         } catch {
           // Una consulta fallida no invalida un resultado persistido por el otro canal.
         }

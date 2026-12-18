@@ -1,3 +1,4 @@
+// SC1. Usar la cobertura del servidor tras confirmar Smart Checkout sin depender de la URL.
 // SC1. Permitir otro intento solo si la API verificó la cancelación de este pedido.
 // SC1. Acotar consultas al servidor y permitir otro intento del mismo pedido solo tras rechazo verificado.
 // SC1. Verificar el retorno de Smart Checkout en servidor. Vaciar el carrito solo con confirmación real.
@@ -16,7 +17,7 @@ import { CieloRosa } from "@/components/ui/CieloRosa";
 function GraciasContent() {
     const searchParams = useSearchParams();
     const referencia = searchParams.get('ref') || '---';
-    const esValledupar = esCiudadEnvioLocal(searchParams.get('city') || '');
+    const [esValledupar, setEsValledupar] = useState(false);
     const [paymentState, setPaymentState] = useState<'checking' | 'approved' | 'pending' | 'failed' | 'test' | 'unknown'>('checking');
 
     const [retry, setRetry] = useState<{query:string;total:number}|null>(null);
@@ -53,6 +54,7 @@ function GraciasContent() {
                 const result = await response.json();
                 if (cancelled) return;
                 if (response.ok && result.ok === true) {
+                    setEsValledupar(smart ? result.localDelivery === true : esCiudadEnvioLocal(searchParams.get('city') || ''));
                     setPaymentState('approved');
                     void clearCart();
                     return;

@@ -1,3 +1,4 @@
+// SC1. Comprobar entrega local sin ciudad en el retorno simulado de Edge.
 // SC1. Probar retorno y reintento en Edge con respuestas locales. Sin contactar a la tienda.
 // SC1. Probar el botón alojado en Edge sin red, con SDK, router y sesión ficticios.
 // Solo el identificador del pedido sale del componente. Un callback no aprueba la venta.
@@ -81,5 +82,9 @@ try {
   await page.evaluate(()=>{window.hooks.onResponse({});window.result()});
   await page.getByText('Prueba aprobada').waitFor();
   assert.equal(await page.evaluate(()=>Boolean(window.cleared)),false);
+  status={ok:true,status:'APPROVED',localDelivery:true};
+  await page.evaluate(()=>{window.destination='/gracias?smart=1&ref=SOFT-1796396400000-demo';window.result()});
+  await page.getByText(/Prioridad Valledupar/).waitFor();
+  assert.equal(await page.evaluate(()=>window.cleared),true);
   console.log('Smart Checkout · Edge sin red OK');
 } finally { await browser.close(); }

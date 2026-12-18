@@ -1,3 +1,4 @@
+// SC1. Contrastar el ambiente de Apify con el registro de pago. Rechazar valores desconocidos.
 // SC1. El proceso de la cola usa una sola lectura de Apify por turno. Supabase programa el siguiente.
 // SC1. Distinguir respuesta y estado de DaviPay en consultas verificadas. El código 2 solo no acredita cancelación.
 // SC1. Reconsultar solo lecturas temporales de Apify. Cancelada exige estado 11 y evidencia coherente.
@@ -140,7 +141,7 @@ function readDetail(config:SmartConfig,paymentRef:string,body:unknown):PaymentOb
   const detail = body.data;
   if (!record(detail.log) || detail.log.x_cod_response == null) throw new VerificationError('log',true);
   // El resumen y el registro de la transacción deben corresponder al mismo pago y ambiente.
-  if (String(detail.referencePayco)!==paymentRef || String(detail.test)!==(config.test?'1':'0') ||
+  if (String(detail.referencePayco)!==paymentRef || detail.test!==(config.test?1:2) ||
       detail.currency!=='COP' || !/^[1-9]\d{0,15}(\.00?)?$/.test(String(detail.amount))) throw new VerificationError('summary');
   const result = observation(config,detail.log,paymentRef,paymentRef);
   if (Number(detail.amount)!==result.amount.pesos) throw new VerificationError('amount');

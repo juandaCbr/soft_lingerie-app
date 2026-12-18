@@ -1,3 +1,4 @@
+// SC1. Simular el ambiente numerico de Apify y el envio sin cobros.
 // SC1. Simular el único intento real con datos ficticios y sin tráfico hacia la pasarela.
 // SC1. Verificar recepción y procesamiento diferido con dobles de Supabase, Apify y notificaciones.
 // SC1. Aislar el transporte HTTPS de detalle de Apify para que el arnés nunca contacte al proveedor.
@@ -543,13 +544,13 @@ function noticeSC(change={}) {
   return new Request('https://tienda.example/api/davipay/confirmation',{method:'POST',
     body:new URLSearchParams({...txSC,x_signature:signatureSC,...change})});
 }
-function smartHarness(change={},env={}) {
+function smartHarness(change={},env={},mode=env.DAVIPAY_PAYMENT_MODE==='test'?1:2) {
   const attempt = {referencia_pedido:ref,referencia_intento:invoiceSC,metodo:'HOSTED',version:1,estado:'CREATED',
     comercio:'123',ambiente:'live',proveedor:'davipay-smart',monto_cop:41000};
   let applied=false;
   return harness({env:{...envSC,...env},productos:[product],ventas_realizadas:order,transacciones_pago:attempt,
     detail:{success:true,data:{referencePayco:12345,amount:41000,currency:'COP',
-      test:env.DAVIPAY_PAYMENT_MODE==='test'?1:0,log:{...txSC,...change}}},
+      test:mode,log:{...txSC,...change}}},
     smartRpc(name,args) {
       if (name==='registrar_evento_pago') {
         attempt.estado=args.p_estado;attempt.id_externo=args.p_externo;attempt.version++;
@@ -729,6 +730,11 @@ test('SC1 compra real acotada por perfil, pausa, confirmación, importe, plazo y
   assert.equal(payload.invoice,h.load('modules/payments/server/smart-config.ts').pilotInvoice);
 });
 test('SC1 firma inválida o evidencia distinta no aprueba ni descuenta',async()=>{
+  for (const mode of [0,1,null]) {
+    const wrong=smartHarness({},{},mode);
+    assert.equal((await wrong.load('app/api/davipay/confirmation/route.ts').POST(noticeSC())).status,503);
+    assert.equal(wrong.state.rpcs.length,0);
+  }
   const h=smartHarness();
   const notify=h.load('app/api/davipay/confirmation/route.ts').POST;
   assert.equal((await notify(noticeSC({x_signature:'0'.repeat(64)}))).status,401);
@@ -748,7 +754,7 @@ test('SC1 el retorno y webhook duplicados comparten la aprobación y el descuent
   assert.equal((await notify(noticeSC())).status,200);
   assert.equal((await notify(noticeSC())).status,200);
   const response=await h.load('app/api/davipay/status/route.ts').POST(request({reference:ref,refPayco:'12345'},{cookie:proof()}));
-  assert.equal((await response.json()).ok,true);
+  assert.equal((await response.json()).localDelivery,true);
   assert.equal(h.state.rpcs.filter(r=>r.name==='registrar_evento_pago').length,1);
   assert.equal(h.state.rpcs.filter(r=>r.name==='descontar_stock_venta').length,1);
 });

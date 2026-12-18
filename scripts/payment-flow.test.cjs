@@ -1,3 +1,4 @@
+// L2. Verificar los controles de pedido con Smart Checkout simulado sin contactar a proveedores.
 // SC1. Comprobar los canales de aviso con respuestas simuladas sin enviar mensajes.
 // SC1. Validar ventas públicas, avisos tardíos y texto histórico sin tráfico externo.
 // SC1. Simular el ambiente numerico de Apify y el envio sin cobros.
@@ -22,10 +23,8 @@ const ts = require('typescript');
 
 function harness(options = {}) {
   const state = { calls: [], writes: [], rpcs: [], filters: [], logs: [], ...options };
-  const env = { NEXT_PUBLIC_SUPABASE_URL: 'https://db.example', SUPABASE_SERVICE_ROLE_KEY: 'private-test', NEXT_PUBLIC_SITE_URL: 'https://tienda.example', WOMPI_INTEGRITY_SECRET: 'prod_integrity_secret',
-    CHECKOUT_SESSION_SECRET: 'a'.repeat(64),
-    WOMPI_PRIVATE_KEY: 'prv_prod_test', NEXT_PUBLIC_WOMPI_PUBLIC_KEY: 'pub_prod_test',
-    NEXT_PUBLIC_WOMPI_API_URL: 'https://production.wompi.co/v1', WOMPI_EVENTS_SECRET: 'event_secret', ...options.env };
+  const env = { NEXT_PUBLIC_SUPABASE_URL:'https://db.example', SUPABASE_SERVICE_ROLE_KEY:'private-test',
+    NEXT_PUBLIC_SITE_URL:'https://tienda.example', CHECKOUT_SESSION_SECRET:'a'.repeat(64), ...options.env };
   const cache = new Map();
   const db = { rpc: async (name, args) => { state.rpcs.push({ name, args }); if (state.smartRpc) return state.smartRpc(name,args); return { data: {}, error: state.rpcError || null }; }, from(table) {
     if (state.adminDelete && table === 'ventas_realizadas') return state.adminDelete();
@@ -48,13 +47,7 @@ function harness(options = {}) {
   const fetch = async (url, opts = {}) => {
     state.calls.push({ url, opts });
     if (state.smartFetch) return state.smartFetch(url,opts);
-    if (String(url).endsWith('/merchants/info')) return Response.json({ data: state.merchant || {
-      name: 'Comercio', email: 'private@example.test',
-      presigned_acceptance: { acceptance_token: 'terms-token', permalink: 'https://wompi.co/terms.pdf' },
-      presigned_personal_data_auth: { acceptance_token: 'data-token', permalink: 'https://wompi.com/data.pdf' },
-    } });
-    if (String(url).includes('/merchants/')) throw new Error('Endpoint de comercio obsoleto');
-    return Response.json(state.wompi || { data: { id: 'tx-1', status: 'PENDING', reference: ref } });
+    throw Error('Solicitud externa inesperada');
   };
   function load(relative) {
     const filename = path.resolve(__dirname, '..', relative);
@@ -121,7 +114,7 @@ const product = { id: 1, nombre: 'Producto', precio: 35000, activo: true, produc
 const line = { id: 1, quantity: 1, talla_id: 2, precio: 35000 };
 const order = { estado_pago: 'PENDIENTE', monto_total: 41000, email_cliente: form.email, nombre_cliente: form.nombre, telefono_cliente: form.telefono, ciudad: form.ciudad, detalle_compra: [line] };
 function request(body, { origin = 'https://tienda.example', cookie = '' } = {}) {
-  return new Request('https://tienda.example/api/pagos', { method: 'POST', headers: { 'content-type': 'application/json', origin, cookie, 'x-real-ip': '203.0.113.8' }, body: JSON.stringify(body) });
+  return new Request('https://tienda.example/api/checkout/order', { method: 'POST', headers: { 'content-type': 'application/json', origin, cookie, 'x-real-ip': '203.0.113.8' }, body: JSON.stringify(body) });
 }
 // LEGACY-WOMPI | FASE 03 | INICIO · La sesión se prueba ahora con su emisor independiente.
 // const proof = () => `soft_checkout_${ref}=` + crypto.createHmac('sha256', 'prod_integrity_secret').update(`checkout:${ref}`).digest('hex');
@@ -147,7 +140,7 @@ test('el nuevo motor recupera inventario tras una caída sin iniciar pagos ni re
 });
 const proof = () => `soft_checkout_${ref}=` + sessions.issueSession(ref, order);
 test('firma independiente de Wompi, vencimiento en servidor y cambio de pedido', t => {
-  const session = harness({ env: { WOMPI_INTEGRITY_SECRET: undefined } }).load('modules/checkout/server/session.ts');
+  const session = harness().load('modules/checkout/server/session.ts');
   t.mock.timers.enable({ apis: ['Date'], now: 1796396400000 });
   const req = request({}, { cookie: proof() });
   assert.equal(session.readSession(req, ref)(order), true);
@@ -157,9 +150,9 @@ test('firma independiente de Wompi, vencimiento en servidor y cambio de pedido',
   assert.equal(session.readSession(req, ref), null);
 });
 test('sin clave propia no se escribe el pedido ni se usa la clave del proveedor', async () => {
-  const h = harness({ env: { CHECKOUT_SESSION_SECRET: undefined }, productos: [product] });
+  const h = smartHarness({},{CHECKOUT_SESSION_SECRET:undefined});
   const res = await h.load('app/api/checkout/order/route.ts').POST(request({ formData: form, lines: [line] }));
-  assert.equal(res.status, 500);
+  assert.equal(res.status,403);
   assert.equal(h.state.writes.length, 0);
 });
 test('bloquea talla agotada o eliminada y cambios del mismo valor antes de cobrar', async () => {
@@ -168,19 +161,18 @@ test('bloquea talla agotada o eliminada y cambios del mismo valor antes de cobra
     [order, { ...product, producto_tallas: [], stock: 5 }],
     [{ ...order, detalle_compra: [{ ...line, talla_id: 3 }] }, { ...product, producto_tallas: [{ talla_id: 3, stock_talla: 1 }] }],
   ]) {
-    const h = harness({ ventas_realizadas: venta, productos: [item] });
-    const res = await h.load('app/api/pagos/route.ts').POST(request(payment, { cookie: proof() }));
-    assert.equal(res.status,409);
+    const h=smartHarness({},{DAVIPAY_PAYMENT_MODE:'test'});
+    h.state.ventas_realizadas=venta;
+    h.state.productos=[item];
+    const res=await h.load('app/api/davipay/session/route.ts').POST(request({reference:ref},{cookie:proof()}));
+    assert.equal(res.status,venta===order?409:403);
     assert.equal(h.state.calls.length,0);
   }
 });
-const payment = { metodo: 'NEQUI', paymentData: { phoneNequi: '3001234567' }, referencia: ref, sessionId: 'session-1', monto: 1, email: 'attacker@example.test',
-  acceptance: { acceptance_token: 'accepted-terms-token', accept_personal_auth: 'accepted-data-token' } };
-
 test('la cookie emitida pasa al segundo paso y deja de servir al editar la dirección', async () => {
-  const h = harness({ productos: [product] });
+  const h=smartHarness({},{DAVIPAY_PAYMENT_MODE:'test'});
   const save = h.load('app/api/checkout/order/route.ts').POST;
-  const pay = h.load('app/api/pagos/route.ts').POST;
+  const pay = h.load('app/api/davipay/session/route.ts').POST;
   const original = await save(request({ formData: form, lines: [line] }));
   const { reference } = await original.json();
   const cookie = original.headers.get('set-cookie').split(';')[0];
@@ -188,16 +180,16 @@ test('la cookie emitida pasa al segundo paso y deja de servir al editar la direc
   const edited = await save(request({ formData: { ...form, direccion:'Calle 2' }, lines:[line], reference }, { cookie }));
   assert.equal(edited.status,200);
   h.state.ventas_realizadas = { id:'order-id', ...h.state.writes[1].value };
-  const body = { ...payment, referencia:reference };
-  assert.equal((await pay(request(body,{ cookie }))).status,409);
+  const body={reference};
+  assert.equal((await pay(request(body,{cookie}))).status,403);
   assert.equal(h.state.calls.length,0);
   const fresh = edited.headers.get('set-cookie').split(';')[0];
   assert.equal((await pay(request(body,{ cookie:fresh }))).status,200);
-  assert.equal(h.state.calls.length,1);
+  assert.equal(h.state.calls.length,2);
 });
 
 test('checkout calcula precios y envío desde el servidor y crea cookie HttpOnly', async () => {
-  const h = harness({ productos: [product] });
+  const h=smartHarness({},{DAVIPAY_PAYMENT_MODE:'test'});
   const res = await h.load('app/api/checkout/order/route.ts').POST(request({ formData: form, lines: [line] }));
   assert.equal(res.status, 200);
   assert.equal((await res.json()).total, 41000);
@@ -207,201 +199,51 @@ test('checkout calcula precios y envío desde el servidor y crea cookie HttpOnly
 });
 test('checkout rechaza cantidad negativa, precio manipulado, stock insuficiente y carrito vacío', async () => {
   for (const lines of [[{ ...line, quantity: -1 }], [{ ...line, precio: 1 }], [{ ...line, quantity: 4 }], [], [line, line]]) {
-    const h = harness({ productos: [product] });
+    const h=smartHarness({},{DAVIPAY_PAYMENT_MODE:'test'});
     const res = await h.load('app/api/checkout/order/route.ts').POST(request({ formData: form, lines }));
     assert.ok([400, 409].includes(res.status));
     assert.equal(h.state.writes.length, 0);
   }
 });
 test('checkout impide editar un pedido sin su cookie firmada', async () => {
-  const h = harness();
+  const h=smartHarness({},{DAVIPAY_PAYMENT_MODE:'test'});
   const res = await h.load('app/api/checkout/order/route.ts').POST(request({ formData: form, lines: [line], reference: ref }));
   assert.equal(res.status, 403);
   assert.equal(h.state.writes.length, 0);
 });
 test('checkout conserva soporte para productos históricos sin tallas', async () => {
-  const h = harness({ productos: [{ ...product, producto_tallas: [], stock: 2 }] });
+  const h=smartHarness({},{DAVIPAY_PAYMENT_MODE:'test'});
+  h.state.productos=[{ ...product, producto_tallas: [], stock: 2 }];
   const res = await h.load('app/api/checkout/order/route.ts').POST(request({ formData: form, lines: [{ ...line, talla_id: null }] }));
   assert.equal(res.status, 200);
 });
 test('checkout limita creaciones masivas', async () => {
-  const h = harness({ productos: [product] });
+  const h=smartHarness({},{DAVIPAY_PAYMENT_MODE:'test'});
   const { POST } = h.load('app/api/checkout/order/route.ts');
   for (let i = 0; i < 8; i++) assert.equal((await POST(request({ formData: form, lines: [line] }))).status, 200);
   assert.equal((await POST(request({ formData: form, lines: [line] }))).status, 429);
 });
-test('pago ignora monto/email del navegador y envía sesión antifraude', async () => {
-  const h = harness({ ventas_realizadas: order, productos: [product] });
-  const res = await h.load('app/api/pagos/route.ts').POST(request(payment, { cookie: proof() }));
-  assert.equal(res.status, 200);
-  const payload = JSON.parse(h.state.calls.find(c => c.opts.method === 'POST').opts.body);
-  assert.equal(payload.amount_in_cents, 4100000);
-  assert.equal(payload.customer_email, form.email);
-  assert.equal(payload.session_id, 'session-1');
-  assert.equal(payload.ip, '203.0.113.8');
-  assert.equal(payload.acceptance_token, 'accepted-terms-token');
-  assert.equal(payload.accept_personal_auth, 'accepted-data-token');
-  assert.equal(payload.personal_data_auth_token, undefined);
-  assert.equal(h.state.calls.length, 1); // No reemplazar los tokens que aceptó el cliente por otros.
-  const logs = JSON.stringify(h.state.logs);
-  for (const secret of ['session-1', 'accepted-terms-token', 'accepted-data-token', 'prv_prod_test', form.email, form.telefono]) {
-    assert.ok(!logs.includes(secret), 'Los logs no deben contener secretos ni datos personales');
+test('L2 rutas y SDK retirados no se incluyen en la tienda',()=>{
+  for(const route of ['pagos','wompi/status','wompi/acceptance','wompi/confirm','wompi/webhook']){
+    assert.equal(fs.existsSync(path.join(__dirname,'../app/api',route,'route.ts')),false);
   }
+  const checkout=fs.readFileSync(path.join(__dirname,'../app/checkout/page.tsx'),'utf8');
+  assert.doesNotMatch(checkout,/checkout\.wompi|wompijs|BotonWompi/);
 });
-test('pago rechaza pedidos inexistentes, pagados y totales adulterados antes de llamar Wompi', async () => {
-  for (const venta of [null, { ...order, estado_pago: 'APROBADO' }, { ...order, monto_total: 1 }]) {
-    const h = harness({ ventas_realizadas: venta, productos: [product] });
-    const res = await h.load('app/api/pagos/route.ts').POST(request(payment, { cookie: proof() }));
-    assert.equal(res.status, 409);
-    assert.equal(h.state.calls.length, 0);
-  }
+test('L2 la reserva no llama al proveedor con origen ajeno o pedido ya pagado',async()=>{
+  const h=smartHarness({},{DAVIPAY_PAYMENT_MODE:'test'});
+  const start=h.load('app/api/davipay/session/route.ts').POST;
+  assert.equal((await start(request({reference:ref},{cookie:proof(),origin:'https://otro.example'}))).status,403);
+  h.state.ventas_realizadas={...order,estado_pago:'APROBADO'};
+  assert.equal((await start(request({reference:ref},{cookie:proof()}))).status,409);
+  assert.equal(h.state.calls.length,0);
+  assert.equal(h.state.rpcs.length,0);
 });
-test('pago exige cookie, origen válido y sesión Wompi para métodos nativos', async () => {
-  for (const [body, opts] of [[payment, {}], [payment, { cookie: proof(), origin: 'https://evil.test' }], [{ ...payment, sessionId: undefined }, { cookie: proof() }]]) {
-    const h = harness();
-    const res = await h.load('app/api/pagos/route.ts').POST(request(body, opts));
-    assert.ok([400, 403].includes(res.status));
-    assert.equal(h.state.calls.length, 0);
-  }
-});
-test('PSE conserva hosted y usa monto y redirect propios de la tienda', async () => {
-  const h = harness({ ventas_realizadas: order, productos: [product] });
-  const res = await h.load('app/api/pagos/route.ts').POST(request({ ...payment, metodo: 'PSE', sessionId: undefined, acceptance: undefined }, { cookie: proof() }));
-  const url = new URL((await res.json()).url);
-  assert.equal(url.host, 'checkout.wompi.co');
-  assert.equal(url.searchParams.get('amount-in-cents'), '4100000');
-  assert.match(url.searchParams.get('redirect-url'), /^https:\/\/tienda.example\/gracias/);
-  assert.equal(h.state.calls.length, 0); // Hosted recoge su propia aceptación de contratos.
-});
-
-test('contratos usan merchants/info y la cabecera pública; no exponen datos del comercio', async () => {
-  const h = harness();
-  const res = await h.load('app/api/wompi/acceptance/route.ts').GET(request({}));
-  assert.equal(res.status, 200);
-  const result = await res.json();
-  assert.equal(result.terms.acceptance_token, 'terms-token');
-  assert.equal(result.personalData.acceptance_token, 'data-token');
-  assert.equal(result.email, undefined);
-  assert.equal(result.name, undefined);
-  assert.equal(h.state.calls[0].url, 'https://production.wompi.co/v1/merchants/info');
-  assert.equal(h.state.calls[0].opts.headers['x-merchant-public-key'], 'pub_prod_test');
-  assert.equal(h.state.calls[0].opts.headers.Authorization, undefined);
-});
-test('contratos fallan si Wompi omite uno o devuelve un enlace inseguro', async () => {
-  for (const merchant of [
-    { presigned_acceptance: { acceptance_token: 'token', permalink: 'https://wompi.co/terms.pdf' } },
-    { presigned_acceptance: { acceptance_token: 'token', permalink: 'javascript:alert(1)' },
-      presigned_personal_data_auth: { acceptance_token: 'token', permalink: 'https://wompi.com/data.pdf' } },
-  ]) {
-    const h = harness({ merchant });
-    assert.equal((await h.load('app/api/wompi/acceptance/route.ts').GET(request({}))).status, 502);
-  }
-});
-test('pago nativo exige los dos tokens aceptados y no admite el nombre antiguo', async () => {
-  for (const acceptance of [undefined, {}, { acceptance_token: 'token' },
-    { acceptance_token: 'token', personal_data_auth_token: 'token' },
-    { acceptance_token: 'token', accept_personal_auth: ' ' }]) {
-    const h = harness({ ventas_realizadas: order, productos: [product] });
-    const res = await h.load('app/api/pagos/route.ts').POST(request({ ...payment, acceptance }, { cookie: proof() }));
-    assert.equal(res.status, 400);
-    assert.equal(h.state.calls.length, 0);
-  }
-});
-test('tarjeta envía solo token/cuotas y ambos contratos con los nombres documentados', async () => {
-  const h = harness({ ventas_realizadas: order, productos: [product] });
-  const res = await h.load('app/api/pagos/route.ts').POST(request({ ...payment, metodo: 'CARD',
-    paymentData: { token: 'tok_prod_test', installments: 3 } }, { cookie: proof() }));
-  assert.equal(res.status, 200);
-  const payload = JSON.parse(h.state.calls[0].opts.body);
-  assert.deepEqual(payload.payment_method, { type: 'CARD', installments: 3, token: 'tok_prod_test' });
-  assert.equal(payload.accept_personal_auth, 'accepted-data-token');
-});
-test('status usa llave privada y devuelve solo estado de la referencia solicitada', async () => {
-  const h = harness({ wompi: { data: { id: 'tx-1', reference: ref, status: 'APPROVED', customer_email: form.email } } });
-  const res = await h.load('app/api/wompi/status/route.ts').POST(request({ transactionId: 'tx-1', reference: ref }));
-  assert.equal(res.status, 200);
-  assert.equal((await res.json()).data.customer_email, undefined);
-  assert.equal(h.state.calls[0].opts.headers.Authorization, 'Bearer prv_prod_test');
-});
-test('status no expone una transacción de otro pedido', async () => {
-  const h = harness({ wompi: { data: { id: 'tx-1', reference: 'other', status: 'APPROVED' } } });
-  assert.equal((await h.load('app/api/wompi/status/route.ts').POST(request({ transactionId: 'tx-1', reference: ref }))).status, 404);
-});
-test('confirm no aprueba una transacción pendiente ni una referencia distinta', async () => {
-  for (const tx of [{ id: 'tx-1', reference: ref, status: 'PENDING' }, { id: 'tx-1', reference: 'other', status: 'APPROVED' }]) {
-    const h = harness({ wompi: { data: tx } });
-    const res = await h.load('app/api/wompi/confirm/route.ts').POST(request({ transactionId: 'tx-1', reference: ref }));
-    assert.ok([202, 400].includes(res.status));
-    assert.equal(h.state.writes.length, 0);
-  }
-});
-test('confirm y webhook rechazan pago de monto/moneda incorrectos sin modificar pedido', async () => {
-  for (const tx of [{ amount_in_cents: 1, currency: 'COP' }, { amount_in_cents: 4100000, currency: 'USD' }]) {
-    const transaction = { id: 'tx-1', reference: ref, status: 'APPROVED', ...tx };
-    const h = harness({ ventas_realizadas: order, wompi: { data: transaction } });
-    const res = await h.load('app/api/wompi/confirm/route.ts').POST(request({ transactionId: 'tx-1', reference: ref }));
-    assert.equal(res.status, 400);
-    assert.equal(h.state.writes.length, 0);
-  }
-});
-test('webhook falla cerrado si falta secreto o firma', async () => {
-  for (const env of [{ WOMPI_EVENTS_SECRET: '' }, {}]) {
-    const h = harness({ env });
-    const res = await h.load('app/api/wompi/webhook/route.ts').POST(request({ event: 'transaction.updated', data: { transaction: { status: 'APPROVED' } } }));
-    assert.ok([401, 503].includes(res.status));
-    assert.equal(h.state.writes.length, 0);
-  }
-});
-test('checksum Wompi detecta manipulación', () => {
-  const h = harness();
-  const { validarChecksumEventoWompi } = h.load('app/lib/procesar-pedido-wompi-aprobado.ts');
-  const data = { transaction: { id: 'tx-1', status: 'APPROVED', amount_in_cents: 4100000 } };
-  const properties = ['transaction.id', 'transaction.status', 'transaction.amount_in_cents'];
-  const signature = { properties, checksum: crypto.createHash('sha256').update('tx-1APPROVED41000001234secret').digest('hex') };
-  assert.equal(validarChecksumEventoWompi(data, signature, 1234, 'secret'), true);
-  data.transaction.amount_in_cents = 1;
-  assert.equal(validarChecksumEventoWompi(data, signature, 1234, 'secret'), false);
-});
-
-test('stock se delega al RPC atómico por venta y no se marca la flag desde JavaScript', async () => {
-  const h = harness({ ventas_realizadas: { ...order, id: 'order-id', estado_pago: 'APROBADO', stock_descontado: false } });
-  const result = await h.load('app/lib/procesar-pedido-wompi-aprobado.ts').procesarPedidoWompiAprobado(ref, 'tx-1', { reference: ref, amount_in_cents: 4100000, currency: 'COP' });
-  assert.equal(result.ok, true);
-  assert.equal(h.state.rpcs.length, 1);
-  assert.equal(h.state.rpcs[0].name, 'descontar_stock_venta');
-  assert.equal(h.state.rpcs[0].args.p_venta_id, 'order-id');
-  assert.equal(h.state.writes.length, 0);
-});
-test('una venta ya descontada no vuelve a invocar descuento', async () => {
-  const h = harness({ ventas_realizadas: { ...order, id: 'order-id', estado_pago: 'APROBADO', stock_descontado: true } });
-  const result = await h.load('app/lib/procesar-pedido-wompi-aprobado.ts').procesarPedidoWompiAprobado(ref, 'tx-1', { reference: ref, amount_in_cents: 4100000, currency: 'COP' });
-  assert.equal(result.duplicado, true);
-  assert.equal(h.state.rpcs.length, 0);
-});
-test('si falla el RPC no se marca stock descontado', async () => {
-  const h = harness({ ventas_realizadas: { ...order, id: 'order-id', estado_pago: 'APROBADO', stock_descontado: false }, rpcError: { message: 'stock insuficiente' } });
-  const result = await h.load('app/lib/procesar-pedido-wompi-aprobado.ts').procesarPedidoWompiAprobado(ref, 'tx-1', { reference: ref, amount_in_cents: 4100000, currency: 'COP' });
-  // LEGACY-WOMPI | FASE 03 | INICIO · Un fallo de inventario no revierte la aprobación.
-  // assert.equal(result.ok, false);
-  // LEGACY-WOMPI | FASE 03 | FIN
-  assert.deepEqual(result, { ok: true, stockPendiente: true });
-  assert.equal(h.state.writes.length, 0);
-});
-test('webhook firmado verifica referencia auténtica con Wompi, ignorando campos no firmados', async () => {
-  const transaction = { id: 'tx-1', reference: ref, status: 'APPROVED', amount_in_cents: 4100000, currency: 'COP' };
-  const h = harness({ ventas_realizadas: { ...order, estado_pago: 'APROBADO', stock_descontado: true }, wompi: { data: transaction } });
-  const body = { event: 'transaction.updated', timestamp: 1234, data: { transaction: { ...transaction, reference: 'attacker-ref' } },
-    signature: { properties: ['transaction.id', 'transaction.status', 'transaction.amount_in_cents'], checksum: crypto.createHash('sha256').update('tx-1APPROVED41000001234event_secret').digest('hex') } };
-  const res = await h.load('app/api/wompi/webhook/route.ts').POST(request(body));
-  assert.equal(res.status, 200);
-  assert.ok(h.state.filters.some(([field, value]) => field === 'referencia_wompi' && value === ref));
-  assert.equal(h.state.calls[0].opts.headers.Authorization, 'Bearer prv_prod_test');
-});
-
-test('mantenimiento bloquea nuevos pedidos y cobros antes de escribir o llamar Wompi', async () => {
-  for (const route of ['app/api/checkout/order/route.ts', 'app/api/pagos/route.ts']) {
-    const h = harness({ configuracion_sitio: { mantenimiento: true, actualizado_en: '2026-12-15T12:00:00Z' } });
-    const response = await h.load(route).POST(request(route.includes('checkout') ? { formData: form, lines: [line] } : payment, { cookie: proof() }));
+test('mantenimiento bloquea nuevos pedidos y cobros antes de escribir o contactar al proveedor', async () => {
+  for (const route of ['app/api/checkout/order/route.ts', 'app/api/davipay/session/route.ts']) {
+    const h=smartHarness({},{DAVIPAY_PAYMENT_MODE:'test'});
+    h.state.configuracion_sitio={mantenimiento:true};
+    const response = await h.load(route).POST(request(route.includes('checkout') ? { formData: form, lines: [line] } : {reference:ref}, { cookie: proof() }));
     assert.equal(response.status, 503);
     assert.equal((await response.json()).maintenance, true);
     assert.equal(h.state.writes.length, 0);
@@ -411,10 +253,10 @@ test('mantenimiento bloquea nuevos pedidos y cobros antes de escribir o llamar W
 });
 
 test('mantenimiento no bloquea la confirmación de pagos ya aprobados', async () => {
-  const h = harness({ configuracion_sitio: { mantenimiento: true },
-    ventas_realizadas: { ...order, estado_pago: 'APROBADO', stock_descontado: true },
-    wompi: { data: { id: 'tx-1', reference: ref, status: 'APPROVED', amount_in_cents: 4100000, currency: 'COP' } } });
-  const response = await h.load('app/api/wompi/confirm/route.ts').POST(request({ transactionId: 'tx-1', reference: ref }));
+  const h=smartHarness();
+  h.state.configuracion_sitio={mantenimiento:true};
+  h.state.ventas_realizadas={...order,estado_pago:'APROBADO',stock_descontado:true};
+  const response=await checkSC(h,null);
   assert.equal(response.status, 200);
   assert.equal((await response.json()).ok, true);
 });
@@ -512,9 +354,7 @@ test('14.8 la simulación local no llega a Wompi ni a la base de la tienda', asy
   const html = await (await get(localRequest({accept:'text/html'}))).text();
   assert.match(html,/Simulación local/);
   assert.doesNotMatch(html,/script|supabase|private-test|<form/i);
-  for (const path of ['app/api/checkout/order/route.ts','app/api/pagos/route.ts']) {
-    assert.equal((await load(path).POST(localRequest())).status,403);
-  }
+  assert.equal((await load('app/api/checkout/order/route.ts').POST(localRequest())).status,403);
   assert.deepEqual(state.calls,[]);
   assert.deepEqual(state.writes,[]);
   assert.deepEqual(state.rpcs,[]);
@@ -523,9 +363,9 @@ test('14.8 solo acepta configuración local explícita y nunca cambia automátic
   function select(env, req = localRequest()) {
     return harness({env}).load('modules/payments/server/checkout-provider.ts').checkoutProvider(req);
   }
-  assert.equal(select({}),'wompi');
+  assert.equal(select({}),'blocked');
   assert.equal(select({NODE_ENV:'production',PAYMENT_PROVIDER:'wompi'}),'blocked');
-  assert.equal(select({...localEnv,PAYMENT_PROVIDER:'wompi'}),'wompi');
+  assert.equal(select({...localEnv,PAYMENT_PROVIDER:'wompi'}),'blocked');
   for (const patch of [{PAYMENT_PROVIDER:''},{PAYMENT_PROVIDER:'otro'},{NODE_ENV:'production'},
     {NEXT_PHASE:'phase-production-build'},{DAVIPAY_PAYMENT_MODE:'disabled'},
     {DAVIPAY_PAYMENT_MODE:'live'},{NEXT_PUBLIC_SITE_URL:'https://tienda.example'}]) {
@@ -737,7 +577,6 @@ test('SC1 el pedido usa referencia neutral y el servidor decide importe y factur
   assert.equal(data.invoice,h.state.rpcs[0].args.p_intento);
   assert.equal(h.state.rpcs[0].name,'iniciar_intento_pago_verificado');
   assert.equal(data.confirmation,'https://tienda.example/api/davipay/confirmation');
-  assert.equal((await h.load('app/api/pagos/route.ts').POST(request({}))).status,403);
 });
 test('SC1 reserva denegada bloquea la salida y configuración parcial falla cerrada',async()=>{
   const h=smartHarness({},{DAVIPAY_PAYMENT_MODE:'test'});

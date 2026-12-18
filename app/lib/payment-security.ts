@@ -1,3 +1,4 @@
+// L2. Mantener validación de origen, límites y referencia del pedido sin identificadores del SDK anterior.
 // Fase 3. Límites y validaciones HTTP de pagos. La sesión se gestiona en modules/checkout/server/session.
 import { isIP } from 'node:net';
 // LEGACY-WOMPI | FASE 03 | INICIO · Criptografía trasladada a session.ts.
@@ -33,9 +34,11 @@ export function validPaymentReference(value: unknown): value is string {
   return typeof value === 'string' && /^SOFT-\d{13}-[a-zA-Z0-9-]{1,64}$/.test(value);
 }
 
-export function validTransactionId(value: unknown): value is string {
-  return typeof value === 'string' && /^[a-zA-Z0-9_-]{1,150}$/.test(value);
-}
+// LEGACY-WOMPI | L2 | INICIO · Smart Checkout valida sus referencias en el adaptador.
+// export function validTransactionId(value: unknown): value is string {
+//   return typeof value === 'string' && /^[a-zA-Z0-9_-]{1,150}$/.test(value);
+// }
+// LEGACY-WOMPI | L2 | FIN
 
 // LEGACY-WOMPI | FASE 03 | INICIO · Firma sustituida por sesión privada con vencimiento. Pruebas en payment-flow.test.cjs.
 // export function checkoutProof(reference: string): string {

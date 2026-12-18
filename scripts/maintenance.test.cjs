@@ -1,3 +1,4 @@
+// L2. Comprobar el proxy y la pausa con Smart Checkout ficticio, sin credenciales reales.
 // SC1. Probar el plazo del piloto y el bloqueo de visitantes sin llamadas externas.
 // SC1. Probar la pausa con sesiones y credenciales ficticias. Sin tráfico a Supabase ni a DaviPay.
 // Fase 14.8. Simular configuración local de pagos y verificar el proxy sin tráfico externo.
@@ -14,7 +15,9 @@ function harness(options = {}) {
     auth: { ok: true }, user: null, admin: false, ...options };
   const cache = new Map();
   const env = { NEXT_PUBLIC_SUPABASE_URL: 'https://db.example', NEXT_PUBLIC_SUPABASE_ANON_KEY: 'public', SUPABASE_SERVICE_ROLE_KEY: 'private', NEXT_PUBLIC_SITE_URL: 'https://tienda.example' };
-  Object.assign(env, options.env);
+  Object.assign(env,{PAYMENT_PROVIDER:'davipay-smart', DAVIPAY_PAYMENT_MODE:'test',
+    DAVIPAY_CUSTOMER_ID:'123', DAVIPAY_P_KEY:'demo', DAVIPAY_PRIVATE_KEY:'demo',
+    DAVIPAY_PUBLIC_KEY:'demo', CHECKOUT_SESSION_SECRET:'a'.repeat(32)},options.env);
   const db = { from(table) {
     let update;
     const query = new Proxy({}, { get(_, method) {
@@ -191,7 +194,7 @@ test('todas las páginas públicas y las rutas futuras redirigen a mantenimiento
 test('mantenimiento, login administrativo, assets y APIs siguen disponibles sin bucles', async () => {
   const h = harness({ row: { mantenimiento: true } }); const { proxy } = h.load('proxy.ts');
   for (const route of ['/mantenimiento', '/mantenimiento/', '/mantenimiento?vista=previa', '/login', '/login/',
-    '/api/wompi/webhook', '/api/wompi/confirm', '/api/site-status', '/api/admin/maintenance', '/uploads/productos/a.webp',
+    '/api/davipay/confirmation', '/api/davipay/status', '/api/site-status', '/api/admin/maintenance', '/uploads/productos/a.webp',
     '/_next/image', '/_next/static/main.js', '/images/maintenance/bloom.webp', '/logo.jpg', '/icon.png', '/favicon.ico',
     '/.well-known/acme-challenge/token', '/robots.txt', '/sitemap.xml', '/google63e057e8b4079ab1.html']) {
     assert.equal((await proxy(pageRequest(route))).status, 200);

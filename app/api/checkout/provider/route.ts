@@ -1,3 +1,4 @@
+// L2. Informar disponibilidad del selector sin exponer credenciales.
 // SC1. Exponer la disponibilidad pública sin revelar secretos para verificar el despliegue.
 // SC1. Indicar si el servidor autorizó el piloto para la comprobación de despliegue. Sin claves ni factura.
 import { pilotOpen, publicSales } from "@/modules/payments/server/smart-config";
@@ -19,7 +20,7 @@ export async function GET(req: Request) {
     }
   }
   const status = provider === 'blocked' ? 503 : 200;
-  if (provider !== 'smart' && provider !== 'wompi' && req.headers.get('accept')?.includes('text/html')) {
+  if (provider !== 'smart' && req.headers.get('accept')?.includes('text/html')) {
     const [title, detail] = provider === 'davipay'
       ? ['DaviPay · Simulación local', 'El formulario de prueba aún no está habilitado. No se crearán pedidos ni cobros desde esta pantalla.']
       : ['Checkout deshabilitado', 'Revisa la configuración de la pasarela y la dirección local de la tienda.'];

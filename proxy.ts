@@ -1,9 +1,10 @@
+// L2. Bloquear rutas retiradas y validar el selector antes de acceder al checkout.
 // SC1. Cerrar la tienda durante la compra restringida incluso si Supabase pierde la pausa.
 // SC1. Reutilizar la sesión SSR del panel para la prueba. No compartir respuestas de admin.
 // SC1. Reservar el checkout y el alta de pedido al proveedor activo. El modo alojado bloquea las rutas Wompi.
 // Fase 14.8. Consultar el selector privado antes del checkout. La simulación nunca abre Wompi ni consulta mantenimiento remoto.
 import { liveRestricted, smartPreviewEnabled } from '@/modules/payments/server/smart-config';
-import { checkoutProvider, guardWompi } from '@/modules/payments/server/checkout-provider';
+import { checkoutProvider } from '@/modules/payments/server/checkout-provider';
 /**
  * Next.js 16: convención `proxy.ts` (sustituye `middleware.ts` deprecado).
  * Supabase SSR: cookies con `getAll`/`setAll` (la API `get`/`set`/`remove` está deprecada en @supabase/ssr).
@@ -16,12 +17,19 @@ import { isMaintenancePublicPage } from '@/app/lib/maintenance-paths';
 
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
-  if (/^\/api\/(?:wompi(?:\/|$)|pagos\/?$|checkout\/order\/?$)/.test(pathname)) {
-    const blocked = /^\/api\/checkout\/order\/?$/.test(pathname) && checkoutProvider(request)==='smart'
-      ? null : guardWompi(request);
-    if (blocked) return blocked;
+// LEGACY-WOMPI | L2 | INICIO · Rechazar clientes antiguos sin ejecutar una pasarela.
+//   if (/^\/api\/(?:wompi(?:\/|$)|pagos\/?$|checkout\/order\/?$)/.test(pathname)) {
+//     const blocked = /^\/api\/checkout\/order\/?$/.test(pathname) && checkoutProvider(request)==='smart'
+//       ? null : guardWompi(request);
+//     if (blocked) return blocked;
+//   }
+//   if (/^\/checkout\/?$/.test(pathname) && !['wompi','smart'].includes(checkoutProvider(request))) {
+// LEGACY-WOMPI | L2 | FIN
+  if (/^\/api\/(?:wompi|pagos)(?:\/|$)/.test(pathname) ||
+      (/^\/api\/checkout\/order\/?$/.test(pathname) && checkoutProvider(request)!=='smart')) {
+    return NextResponse.json({error:'Checkout no disponible.'},{status:403,headers:{'Cache-Control':'no-store'}});
   }
-  if (/^\/checkout\/?$/.test(pathname) && !['wompi','smart'].includes(checkoutProvider(request))) {
+  if (/^\/checkout\/?$/.test(pathname) && checkoutProvider(request)!=='smart') {
     // Hasta integrar la interfaz, mostrar el estado local sin renderizar scripts del checkout anterior.
     const response = NextResponse.redirect(new URL('/api/checkout/provider', request.url), 307);
     response.headers.set('Cache-Control', 'private, no-store');

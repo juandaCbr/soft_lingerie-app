@@ -1,9 +1,10 @@
+// L2. Aceptar solo pedidos de Smart Checkout con referencia neutral y sesión firmada.
 // SC1. Comunicar el modo real autorizado al cliente desde la configuración privada.
 // SC1. Limitar la compra real al importe cotizado en servidor, incluido el envío.
 import { liveRestricted, pilotAmount, publicSales } from '@/modules/payments/server/smart-config';
 // SC1. Compartir cotización y sesión. Smart usa referencia_pedido y exige la migración previa.
 // Fase 14.8. Bloquear el flujo Wompi antes de consultar Supabase si el selector privado indica simulación o error.
-import { checkoutProvider, guardWompi } from '@/modules/payments/server/checkout-provider';
+import { checkoutProvider } from '@/modules/payments/server/checkout-provider';
 // Fase 3. Valida envío y catálogo, guarda el pedido y firma la versión persistida con la clave de la tienda.
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
@@ -25,10 +26,14 @@ export async function POST(req: Request) {
 // LEGACY-WOMPI | SC1 | INICIO · Permitir pedidos del adaptador alojado.
 //   const blocked = guardWompi(req);
 // LEGACY-WOMPI | SC1 | FIN
-  const smart = checkoutProvider(req)==='smart';
-  const column = smart ? 'referencia_pedido' : 'referencia_wompi';
-  const blocked = smart ? null : guardWompi(req);
-  if (blocked) return blocked;
+// LEGACY-WOMPI | L2 | INICIO · Solo el selector del servidor permite registrar pedidos.
+//   const smart = checkoutProvider(req)==='smart';
+//   const column = smart ? 'referencia_pedido' : 'referencia_wompi';
+//   const blocked = smart ? null : guardWompi(req);
+//   if (blocked) return blocked;
+// LEGACY-WOMPI | L2 | FIN
+  if (checkoutProvider(req)!=='smart') return Response.json({error:'Checkout no disponible.'},{status:403});
+  const column = 'referencia_pedido';
   const maintenance = await maintenancePurchaseGuard();
   if (maintenance) return maintenance;
   if (!validPaymentOrigin(req)) return NextResponse.json({ error: 'Origen no permitido' }, { status: 403 });

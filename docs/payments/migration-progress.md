@@ -1,7 +1,7 @@
-<!-- L1. Separar avisos de venta en servidor con ntfy y Pushover sin alterar pagos ni producción. -->
+<!-- L2. Retirada local del cobro Wompi con Smart Checkout y proxy. Conservar ventas históricas y producción. -->
 # Soft Lingerie · DaviPay Smart Checkout
 
-**L1 local en refactor/limpieza-wompi.** Smart Checkout, la cola y el flujo histórico usan app/lib/notificaciones-venta.ts. La cola define el título de revisión. Se mantienen el formato de venta y el respaldo de Pushover. Pasaron 75 pruebas de pagos y mantenimiento, TypeScript y ESLint de los módulos modificados. Pendientes de autorización el commit, la publicación y L2.
+**L2 local en refactor/limpieza-wompi.** L1 publicada en 90303aa. Los 14 archivos exclusivos del cobro anterior se pueden recuperar desde ese commit. Retirados cinco handlers, procesador, utilidades, componentes y carga de SDK. El proxy rechaza solicitudes antiguas y el selector bloquea configuraciones ausentes. La pantalla de retorno solo confirma Smart Checkout. Sin cambios en SQL, credenciales, rastreo ni panel. Pasaron 59 pruebas de pagos y mantenimiento, 27 de inventario e historial, TypeScript, ESLint de TypeScript modificado y Edge sin red. Pendientes commit y publicación de L2 y autorización de L3.
 
 **Producción confirmada.** El piloto PSE de $7.500 COP quedó aprobado y conciliado en una consulta con versión 2. El propietario confirmó la apertura pública de eb6b408 con mantenimiento desactivado, DaviPay live, inicio, carrito, checkout y lector verificados. Pendiente verificar el aviso de la primera venta pública.
 

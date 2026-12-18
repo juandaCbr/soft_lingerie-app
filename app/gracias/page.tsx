@@ -1,3 +1,4 @@
+// L2. Consultar únicamente el estado firmado de Smart Checkout. No aprobar retornos antiguos.
 // SC1. Permitir reintentos reales solo al recibir un estado terminal verificado.
 // SC1. Usar la cobertura del servidor tras confirmar Smart Checkout sin depender de la URL.
 // SC1. Permitir otro intento solo si la API verificó la cancelación de este pedido.
@@ -12,7 +13,7 @@ import { useEffect, useEffectEvent, useState, Suspense } from "react";
 import { useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
 import { useCart } from "@/context/CartContext";
-import { esCiudadEnvioLocal } from "@/app/lib/checkout-config";
+
 import { CieloRosa } from "@/components/ui/CieloRosa";
 
 function GraciasContent() {
@@ -26,14 +27,10 @@ function GraciasContent() {
     const cartContext = useCart();
     const clearCart = useEffectEvent(() => cartContext?.clearCart?.());
 
-    // Tras PSE / checkout hosted, Wompi suele añadir el id de transacción a la URL de retorno.
+
     useEffect(() => {
         // Un refresco de sesión no debe reiniciar las consultas.
         const searchParams = new URLSearchParams(query);
-        const txId =
-            searchParams.get("id") ||
-            searchParams.get("transactionId") ||
-            searchParams.get("transaction_id");
         const ref = searchParams.get("ref");
         let cancelled = false;
         let timeout: ReturnType<typeof setTimeout>;
@@ -42,40 +39,40 @@ function GraciasContent() {
         const smart = searchParams.get('smart')==='1' || searchParams.has('ref_payco') || searchParams.has('x_ref_payco');
         let attempts = 0;
         const confirm = async () => {
-            if (!txId && !ref) { setPaymentState('failed'); return; }
+            if (!smart || !ref) { setPaymentState('unknown'); return; }
             try {
 // LEGACY-WOMPI | SC1 | INICIO · Seleccionar confirmación según el retorno.
 //                 const response = await fetch('/api/wompi/confirm', {
 // LEGACY-WOMPI | SC1 | FIN
                 attempts++;
-                const response = await fetch(smart?'/api/davipay/status':'/api/wompi/confirm', {
+                const response = await fetch('/api/davipay/status', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(smart?{reference:ref,refPayco:searchParams.get('ref_payco') || searchParams.get('x_ref_payco')}:{ transactionId: txId, reference: ref }), signal: AbortSignal.any([controller.signal,AbortSignal.timeout(15000)]),
+                    body: JSON.stringify({reference:ref,refPayco:searchParams.get('ref_payco') || searchParams.get('x_ref_payco')}), signal: AbortSignal.any([controller.signal,AbortSignal.timeout(15000)]),
                 });
                 const result = await response.json();
                 if (cancelled) return;
                 if (response.ok && result.ok === true) {
-                    setEsValledupar(smart ? result.localDelivery === true : esCiudadEnvioLocal(searchParams.get('city') || ''));
+                    setEsValledupar(result.localDelivery === true);
                     setPaymentState('approved');
                     void clearCart();
                     return;
                 }
-                if (smart && response.ok && result.test === true && result.status === 'APPROVED') {
+                if (response.ok && result.test === true && result.status === 'APPROVED') {
                     setPaymentState('test');
                     return;
                 }
-                if (smart && response.ok && result.retry === true && ['DECLINED','FAILED','CANCELLED'].includes(result.status)
+                if (response.ok && result.retry === true && ['DECLINED','FAILED','CANCELLED'].includes(result.status)
                     && Number.isSafeInteger(result.total) && result.total > 0) {
                     setRetry({query,total:result.total,live:result.test===false});
                     setPaymentState('failed');
                     return;
                 }
-                if (smart && [400,403,409,429].includes(response.status)) { setPaymentState('unknown'); return; }
+                if ([400,403,409,429].includes(response.status)) { setPaymentState('unknown'); return; }
                 if (['DECLINED', 'ERROR', 'VOIDED', 'FAILED'].includes(result.status)) { setPaymentState('failed'); return; }
                 setPaymentState('pending');
             } catch { if (!cancelled) setPaymentState('pending'); }
             if (cancelled) return;
-            if (smart && (attempts >= 5 || Date.now()-started >= 45000)) {
+            if ((attempts >= 5 || Date.now()-started >= 45000)) {
                 setPaymentState('unknown');
                 return;
             }

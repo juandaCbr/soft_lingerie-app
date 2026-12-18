@@ -1,3 +1,4 @@
+// L2. Verificar con Edge aislado que el retorno del SDK omite datos de envío.
 // SC1. Verificar modo público en Edge con SDK simulado y sin pagos.
 // SC1. Comprobar entrega local sin ciudad en el retorno simulado de Edge.
 // SC1. Probar retorno y reintento en Edge con respuestas locales. Sin contactar a la tienda.
@@ -30,7 +31,7 @@ const bundle = await build({bundle:true,write:false,jsx:'automatic',platform:'br
     const root=createRoot(document.querySelector('main'));
     window.result=()=>root.render(<Gracias/>);
     root.render(<SmartCheckout live reference="SOFT-1796396400000-demo"
-      total={41000} city="Valledupar" edit={()=>{}}/>);
+      total={41000} edit={()=>{}}/>);
   `}});
 const browser = await chromium.launch({channel:'msedge',headless:true});
 try {
@@ -56,7 +57,7 @@ try {
   await page.waitForFunction(()=>window.opens===2);
   assert.deepEqual(requests,[[origin+'/api/davipay/session',JSON.stringify({reference:'SOFT-1796396400000-demo',live:true})]]);
   await page.evaluate(()=>window.hooks.onResponse({ref_payco:'123',status:'APPROVED'}));
-  assert.equal(await page.evaluate(()=>window.destination),'/gracias?smart=1&ref=SOFT-1796396400000-demo&city=Valledupar&ref_payco=123');
+  assert.equal(await page.evaluate(()=>window.destination),'/gracias?smart=1&ref=SOFT-1796396400000-demo&ref_payco=123');
   assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
   await page.evaluate(()=>window.hooks.onResponse({data:{ref_payco:'browser'},x_ref_payco:'fallback'}));
   assert.match(await page.evaluate(()=>window.destination),/ref_payco=browser$/);

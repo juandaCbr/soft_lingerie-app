@@ -1,3 +1,4 @@
+// L2. Usar la referencia del pedido y el envío confirmado por el servidor incluso en reintentos.
 // L2. Consultar únicamente el estado firmado de Smart Checkout. No aprobar retornos antiguos.
 // SC1. Permitir reintentos reales solo al recibir un estado terminal verificado.
 // SC1. Usar la cobertura del servidor tras confirmar Smart Checkout sin depender de la URL.
@@ -26,7 +27,6 @@ function GraciasContent() {
     const query = searchParams.toString();
     const cartContext = useCart();
     const clearCart = useEffectEvent(() => cartContext?.clearCart?.());
-
 
     useEffect(() => {
         // Un refresco de sesión no debe reiniciar las consultas.
@@ -104,9 +104,9 @@ function GraciasContent() {
                 paymentState === 'failed' && retry?.query === query ? 'Conservamos tu carrito. Puedes volver a pagar este pedido.' :
                 'Conservamos tu carrito. Consulta el estado de tu pedido antes de intentar otro pago.'}</p>
             {paymentState === 'failed' && retry?.query === query &&
-                <SmartCheckout live={retry.live} key={query} reference={referencia} total={retry.total} city={searchParams.get('city') || ''}/>}
+                <SmartCheckout live={retry.live} key={query} reference={referencia} total={retry.total}/>}
             {paymentState === 'unknown' && <button className="underline" onClick={()=>window.location.reload()}>Volver a verificar</button>}
-            <p>Referencia: {referencia}</p>
+            <p>Referencia del pedido: {referencia}</p>
             <Link className="inline-block underline" href={`/rastreo?ref=${encodeURIComponent(referencia)}`}>Consultar mi pedido</Link>
         </main>
     );
@@ -169,7 +169,7 @@ function GraciasContent() {
 
                 <div className="flex flex-col items-center justify-center gap-3 pt-4 sm:flex-row">
                     <Link
-                        href={`/rastreo?ref=${referencia}`}
+                        href={`/rastreo?ref=${encodeURIComponent(referencia)}`}
                         className="flex min-h-14 w-full items-center justify-center gap-3 rounded-full bg-ink px-8 text-sm font-bold text-white shadow-xl shadow-ink/25 transition-colors hover:bg-brand-dark active:scale-[0.98] sm:w-auto"
                     >
                         <Search size={18} />

@@ -1,3 +1,4 @@
+// L2. Reservar el envío en el pedido firmado sin pasar la ciudad al botón de pago.
 // L2. Registrar el pedido y abrir solo Smart Checkout con el total verificado en servidor.
 "use client";
 
@@ -160,7 +161,7 @@ export default function CheckoutPage() {
               cartEmpty={cart.length === 0}
             />
           ) : (
-            <SmartCheckout live={live} pilot={pilot} reference={referenciaUnica} total={quoted} city={formData.ciudad} edit={()=>setPreparandoPago(false)}/>
+            <SmartCheckout live={live} pilot={pilot} reference={referenciaUnica} total={quoted} edit={()=>setPreparandoPago(false)}/>
           )}
         </div>
 

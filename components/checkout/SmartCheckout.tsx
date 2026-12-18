@@ -1,3 +1,4 @@
+// L2. Enviar la referencia al retorno del SDK sin incluir la ciudad del comprador.
 // SC1. Comprobar con el servidor el ambiente de la sesión antes de abrir el SDK.
 // SC1. Exigir confirmación para la sesión real y evitar reabrirla. El servidor impone el límite global.
 // SC1. Extraer solo la referencia del SDK. Un reintento reutiliza el pedido firmado, nunca la sesión anterior.
@@ -29,7 +30,7 @@ type SDK = { checkout:{configure(options:Session & {type:'onpage'}):{
   open():void;
 }}};
 
-export function SmartCheckout({reference,total,city,edit,pilot=false,live=false}:{live?:boolean;pilot?:boolean;reference:string;total:number;city:string;edit?:()=>void}) {
+export function SmartCheckout({reference,total,edit,pilot=false,live=false}:{live?:boolean;pilot?:boolean;reference:string;total:number;edit?:()=>void}) {
   const router = useRouter();
   const active = useRef(false);
   const session = useRef<Session|null>(null);
@@ -38,7 +39,7 @@ export function SmartCheckout({reference,total,city,edit,pilot=false,live=false}
   const [busy,setBusy] = useState(false);
   const [message,setMessage] = useState('');
   const [started,setStarted] = useState(false);
-  const destination = '/gracias?smart=1&ref='+encodeURIComponent(reference)+'&city='+encodeURIComponent(city);
+  const destination = '/gracias?smart=1&ref='+encodeURIComponent(reference);
   async function pay() {
     if (active.current || consumed || (pilot && session.current)) return;
     if (pilot && !window.confirm('Compra real en Soft Lingerie por $7.500 COP con envío. Se permite una sola sesión. ¿Abrir DaviPay para pagar por PSE?')) return;

@@ -1,5 +1,11 @@
 "use client";
 
+/**
+ * Ficha de producto: galería, variantes por color, tallas y compra. Uso de catálogo y detail.
+ * 2026-12-18: la columna de información vuelve a caja blanca (`bg-white` con anillo), como antes
+ * del rediseño. Los paneles internos (cantidad, confianza, acordeón, tallas) conservan anillo o
+ * borde para no perderse sobre el blanco. No tocar la lógica de variantes, tallas ni stock.
+ */
 import { useState, useRef, useEffect, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
@@ -353,7 +359,7 @@ export default function ProductClient({ producto, variantesIniciales, relacionad
         </div>
 
         {/* COLUMNA DERECHA: INFORMACIÓN Y COMPRA */}
-        <div className="flex w-full max-w-xl flex-col gap-7 md:sticky md:top-28 md:col-span-6">
+        <div className="flex w-full max-w-xl flex-col gap-7 rounded-[1.75rem] bg-white p-6 shadow-sm ring-1 ring-ink/10 sm:p-8 md:sticky md:top-28 md:col-span-6">
           {/* Un solo <h1> por URL (mejor para SEO que duplicar título en móvil/desktop). */}
           <div>
             <span className="inline-block rounded-full bg-brand-accent px-3 py-1 text-sm font-semibold text-ink">
@@ -402,7 +408,7 @@ export default function ProductClient({ producto, variantesIniciales, relacionad
                       <button
                         onClick={() => handleVarianteChange(v)}
                         aria-label={`${color?.nombre ?? 'Color'}${vAgotada ? ' (agotado)' : ''}`}
-                        className={`relative h-10 w-10 rounded-full border transition-transform duration-300 ${isSelected ? 'scale-110 border-ink/20 ring-2 ring-brand-primary ring-offset-2 ring-offset-cream' : 'border-ink/10 hover:scale-110'} ${vAgotada ? 'opacity-40' : ''}`}
+                        className={`relative h-10 w-10 rounded-full border transition-transform duration-300 ${isSelected ? 'scale-110 border-ink/20 ring-2 ring-brand-primary ring-offset-2 ring-offset-white' : 'border-ink/10 hover:scale-110'} ${vAgotada ? 'opacity-40' : ''}`}
                         style={{ backgroundColor: colorHex }}
                         title={`${color?.nombre ?? ''}${vAgotada ? ' (Agotado)' : ''}`}
                       />
@@ -479,7 +485,7 @@ export default function ProductClient({ producto, variantesIniciales, relacionad
           </div>
 
           {/* Confianza */}
-          <ul className="grid grid-cols-1 gap-2 rounded-[1.5rem] bg-white p-4 text-sm font-medium text-ink/75 ring-1 ring-ink/5 sm:grid-cols-3">
+          <ul className="grid grid-cols-1 gap-2 rounded-[1.5rem] bg-white p-4 text-sm font-medium text-ink/75 ring-1 ring-ink/10 sm:grid-cols-3">
             <li className="flex items-center gap-2"><ShieldCheck size={18} className="shrink-0 text-brand-dark" aria-hidden /> Compra segura</li>
             <li className="flex items-center gap-2"><Truck size={18} className="shrink-0 text-brand-dark" aria-hidden /> Envíos nacionales</li>
             <li className="flex items-center gap-2"><Check size={18} className="shrink-0 text-brand-dark" aria-hidden /> Empaque discreto</li>
@@ -494,7 +500,7 @@ export default function ProductClient({ producto, variantesIniciales, relacionad
           </div>
 
           {/* Acordeones */}
-          <div className="overflow-hidden rounded-[1.5rem] bg-white ring-1 ring-ink/5">
+          <div className="overflow-hidden rounded-[1.5rem] bg-white ring-1 ring-ink/10">
             <button onClick={() => toggleAcordeon('cuidado')} aria-expanded={acordeonAbierto === 'cuidado'} className="flex w-full items-center justify-between p-5 text-base font-semibold transition-colors hover:bg-brand-accent/30">
               <span className="flex items-center gap-3"><Heart size={18} className="text-brand-dark" aria-hidden /> Cuidado de la prenda</span>
               <ChevronDown size={18} className={`transition-transform duration-300 ${acordeonAbierto === 'cuidado' ? 'rotate-180' : ''}`} />

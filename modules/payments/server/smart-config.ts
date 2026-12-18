@@ -1,3 +1,4 @@
+// SC1. Autorizar ventas públicas solo con credenciales, cola y dominio de producción sin piloto.
 // SC1. Compra real restringida con pausa, sesión de admin, cola y plazo del servidor.
 // Smart Checkout SC1. Configuración privada y explícita para el checkout alojado.
 // No reutilizar las credenciales de Wompi ni activar pagos con la configuración de simulación.
@@ -30,8 +31,15 @@ export type SmartConfig = NonNullable<ReturnType<typeof smartConfig>>;
 export const pilotInvoice = 'SC-f3482ae7c31d4ff2a883cdb95e41d195';
 export const pilotAmount = 7500;
 
+export function publicSales() {
+  if (process.env.DAVIPAY_PUBLIC_SALES!=='true' || process.env.DAVIPAY_QUEUE_ENABLED!=='true' ||
+      process.env.DAVIPAY_ADMIN_PREVIEW==='true' || process.env.DAVIPAY_PILOT_UNTIL) return false;
+  const config=smartConfig();
+  return config?.environment==='live' && config.origin==='https://soft-lingerie.com';
+}
+
 export function liveRestricted() {
-  return process.env.PAYMENT_PROVIDER==='davipay-smart' && process.env.DAVIPAY_PAYMENT_MODE==='live';
+  return process.env.PAYMENT_PROVIDER==='davipay-smart' && process.env.DAVIPAY_PAYMENT_MODE==='live' && !publicSales();
 }
 
 export function pilotOpen() {

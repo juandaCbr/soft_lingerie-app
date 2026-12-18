@@ -1,9 +1,11 @@
-<!-- SC1. Conciliar el piloto con Apify y PM2 sin volver a cobrar ni levantar mantenimiento. -->
+<!-- SC1. Apertura en Contabo con Supabase y PM2. No repetir el piloto ni cambiar facturas anteriores. -->
 # Soft Lingerie · DaviPay Smart Checkout
 
-**Piloto real.** f7eeca3 instalado. PSE aprobado por $7.500 COP, venta aprobada, inventario descontado, carrito limpio y aviso recibido. La cola quedó en revisión por summary. Apify devolvió test numérico 2 y registro FALSE en live, frente a 1 y TRUE en pruebas.
+**Piloto conciliado.** 952656f desplegado. PSE real por $7.500 COP aprobado, inventario descontado, aviso recibido y cola resuelta en una consulta sin cambiar la versión 2. Apify devolvió test numérico 2 y registro FALSE en live, frente a 1 y TRUE en pruebas.
 
-**Pendiente en Contabo.** Usar scripts/deploy-davipay-fix.sh con el commit y la referencia del pago desde el clon soft-lingerie.com.verificacion. El script valida el detalle antes de activar y solicita a PM2 verificar el aviso existente. Confirmar cola resuelta y versión 2. Conservar el modo live restringido y el mantenimiento. No repetir el piloto ni el SQL. Apertura pública pendiente de autorización.
+**Apertura autorizada, pendiente de confirmación del VPS.** El propietario ejecuta scripts/deploy-davipay-public.sh desde el clon soft-lingerie.com.apertura con el commit y la referencia del piloto. Exige la cola resuelta, activa DAVIPAY_PUBLIC_SALES=true con cola y live, retira la vista administrativa y el plazo en el clon. Comprueba PM2 y el proveedor antes de desactivar mantenimiento. Si falla la comprobación pública intenta reactivar mantenimiento sin retirar el lector de pagos reales. Para pausar después usar el panel. No usar el deploy.sh de main ni los scripts anteriores.
+
+El importe proviene de la cotización del servidor y cada intento público usa factura propia. El aviso de venta recupera el formato original de ntfy y Pushover solo en la primera aprobación. Confirmar la primera compra pública en el panel y la cola sin solicitar un segundo pago.
 
 ## SC1 · Checkout alojado
 

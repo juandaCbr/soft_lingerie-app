@@ -1,3 +1,4 @@
+// SC1. Comprobar con el servidor el ambiente de la sesión antes de abrir el SDK.
 // SC1. Exigir confirmación para la sesión real y evitar reabrirla. El servidor impone el límite global.
 // SC1. Extraer solo la referencia del SDK. Un reintento reutiliza el pedido firmado, nunca la sesión anterior.
 // SC1. Botón del checkout alojado. Usa el SDK v2 oficial y la sesión privada del pedido.
@@ -28,7 +29,7 @@ type SDK = { checkout:{configure(options:Session & {type:'onpage'}):{
   open():void;
 }}};
 
-export function SmartCheckout({reference,total,city,edit,pilot=false}:{pilot?:boolean;reference:string;total:number;city:string;edit?:()=>void}) {
+export function SmartCheckout({reference,total,city,edit,pilot=false,live=false}:{live?:boolean;pilot?:boolean;reference:string;total:number;city:string;edit?:()=>void}) {
   const router = useRouter();
   const active = useRef(false);
   const session = useRef<Session|null>(null);
@@ -51,14 +52,14 @@ export function SmartCheckout({reference,total,city,edit,pilot=false}:{pilot?:bo
       if (!sdk?.checkout?.configure) throw Error();
       if (!session.current) {
         const response = await fetch('/api/davipay/session',{method:'POST',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify(pilot ? {reference,pilotConfirmed:true} : {reference}),signal:AbortSignal.timeout(30000)});
+          body:JSON.stringify(pilot ? {reference,pilotConfirmed:true} : live ? {reference,live:true} : {reference}),signal:AbortSignal.timeout(30000)});
         const body = await response.json();
         if (body.maintenance) {router.replace('/mantenimiento');return;}
         if (!response.ok || !body.sessionId || typeof body.test!=='boolean') {
           setMessage(body.error || 'No se pudo preparar el pago. Consulta tu pedido.');
           close();return;
         }
-        if (body.test===pilot) throw Error();
+        if (body.test===(pilot || live)) throw Error();
         if (pilot) setConsumed(true);
         session.current={sessionId:body.sessionId,test:body.test};
       }

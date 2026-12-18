@@ -1,5 +1,6 @@
+// SC1. Exponer la disponibilidad pública sin revelar secretos para verificar el despliegue.
 // SC1. Indicar si el servidor autorizó el piloto para la comprobación de despliegue. Sin claves ni factura.
-import { pilotOpen } from "@/modules/payments/server/smart-config";
+import { pilotOpen, publicSales } from "@/modules/payments/server/smart-config";
 // SC1. Publicar solo el identificador del checkout alojado. Nunca las llaves.
 // Fase 14.8. Estado del selector privado para Next.js. Solo estadísticas del clúster aislado mediante local-card-stats.
 import { checkoutProvider } from '@/modules/payments/server/checkout-provider';
@@ -31,5 +32,5 @@ export async function GET(req: Request) {
       {status, headers:{ ...headers, 'Content-Type':'text/html; charset=utf-8',
         'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'" }});
   }
-  return Response.json({ provider, database, simulation: provider === 'davipay', ...(pilotOpen()?{pilot:true}:{}) }, { status, headers });
+  return Response.json({ provider, database, simulation: provider === 'davipay', ...(publicSales()?{live:true}:{}), ...(pilotOpen()?{pilot:true}:{}) }, { status, headers });
 }

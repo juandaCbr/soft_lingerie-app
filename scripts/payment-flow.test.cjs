@@ -1,3 +1,4 @@
+// SC1. Validar ventas públicas, avisos tardíos y texto histórico sin tráfico externo.
 // SC1. Simular el ambiente numerico de Apify y el envio sin cobros.
 // SC1. Simular el único intento real con datos ficticios y sin tráfico hacia la pasarela.
 // SC1. Verificar recepción y procesamiento diferido con dobles de Supabase, Apify y notificaciones.
@@ -535,6 +536,46 @@ test('14.8 solo acepta configuración local explícita y nunca cambia automátic
 });
 
 const invoiceSC = 'SC-'+'a'.repeat(32);
+const publicEnv={NEXT_PUBLIC_SITE_URL:'https://soft-lingerie.com',DAVIPAY_QUEUE_ENABLED:'true',DAVIPAY_PUBLIC_SALES:'true'};
+test('SC1 venta pública usa el precio del servidor y facturas distintas sin permiso de piloto',async()=>{
+  const h=smartHarness({},publicEnv);
+  const origin=publicEnv.NEXT_PUBLIC_SITE_URL;
+  const session=h.load('app/api/davipay/session/route.ts').POST;
+  const send=live=>session(request({reference:ref,live},{origin,cookie:proof()}));
+  h.state.configuracion_sitio={mantenimiento:true};
+  assert.equal((await send(true)).status,503);
+  h.state.configuracion_sitio.mantenimiento=false;
+  assert.equal((await send(false)).status,403);
+  const res=await h.load('app/api/checkout/order/route.ts').POST(request({formData:form,lines:[line]},{origin}));
+  const body=await res.json();
+  assert.equal(body.live,true);
+  assert.equal(body.pilot,false);
+  for(let i=0;i<2;i++) assert.equal((await (await send(true)).json()).test,false);
+  const sessions=h.state.calls.filter(c=>c.url.endsWith('/session/create')).map(c=>JSON.parse(c.opts.body));
+  assert.equal(sessions.length,2);
+  assert.notEqual(sessions[0].invoice,sessions[1].invoice);
+  assert.equal(sessions[0].amount,41000);
+  assert.equal(sessions[0].uniqueTransactionPerBill,true);
+});
+test('SC1 el aviso firmado usa el ambiente persistido incluso si llega una prueba antigua',async()=>{
+  for(const ambiente of ['test','live']){
+    const h=smartHarness({},publicEnv);
+    h.state.transacciones_pago.ambiente=ambiente;
+    h.state.smartRpc=()=>({data:true});
+    assert.equal((await h.load('app/api/davipay/confirmation/route.ts').POST(noticeSC())).status,200);
+    assert.equal(h.state.rpcs[0].args.p_ambiente,ambiente);
+  }
+});
+test('SC1 una venta notifica una vez con el título y detalle originales sin incluir envío',async()=>{
+  const h=smartHarness({},{NTFY_TOPIC:'demo'});
+  h.state.ventas_realizadas={...order,detalle_compra:[{nombre:'Producto',talla:{nombre:'M'},quantity:1},{es_envio:true}]};
+  const notify=h.load('app/api/davipay/confirmation/route.ts').POST;
+  for(let i=0;i<2;i++) assert.equal((await notify(noticeSC())).status,200);
+  const sent=h.state.calls.filter(c=>c.url==='https://ntfy.sh/demo');
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].opts.headers.Title,'Nueva venta Soft Lingerie');
+  assert.equal(sent[0].opts.body,'¡Se ha realizado una venta por $41.000!\n\nCliente: MARIA PEREZ\nCiudad: Valledupar\n\nArtículos:\n• Producto (Talla: M) x1\n');
+});
 const envSC = {NODE_ENV:'production',PAYMENT_PROVIDER:'davipay-smart',DAVIPAY_PAYMENT_MODE:'live',
   DAVIPAY_PUBLIC_KEY:'public-demo',DAVIPAY_PRIVATE_KEY:'private-demo',DAVIPAY_P_KEY:'sign-demo',DAVIPAY_CUSTOMER_ID:'123'};
 const txSC = {x_cust_id_cliente:'123',x_id_invoice:invoiceSC,x_ref_payco:'12345',x_transaction_id:'tx-123',
@@ -562,6 +603,7 @@ function smartHarness(change={},env={},mode=env.DAVIPAY_PAYMENT_MODE==='test'?1:
       return {data:1};
     },
     smartFetch(url) {
+      if(url==='https://ntfy.sh/demo') return Response.json({});
       if(url==='https://apify.epayco.co/login') return Response.json({token:'token-test'});
       if(url==='https://apify.epayco.co/payment/session/create') return Response.json({success:true,data:{sessionId:'session-test'}});
       if(url==='https://secure.epayco.co/validation/v1/reference/12345') return Response.json({success:true,data:{...txSC,...change}});

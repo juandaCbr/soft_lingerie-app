@@ -1,3 +1,4 @@
+// SC1. Verificar modo público en Edge con SDK simulado y sin pagos.
 // SC1. Comprobar entrega local sin ciudad en el retorno simulado de Edge.
 // SC1. Probar retorno y reintento en Edge con respuestas locales. Sin contactar a la tienda.
 // SC1. Probar el botón alojado en Edge sin red, con SDK, router y sesión ficticios.
@@ -28,7 +29,7 @@ const bundle = await build({bundle:true,write:false,jsx:'automatic',platform:'br
       return {setHooks(hooks){window.hooks=hooks},open(){window.opens++}};}}};
     const root=createRoot(document.querySelector('main'));
     window.result=()=>root.render(<Gracias/>);
-    root.render(<SmartCheckout reference="SOFT-1796396400000-demo"
+    root.render(<SmartCheckout live reference="SOFT-1796396400000-demo"
       total={41000} city="Valledupar" edit={()=>{}}/>);
   `}});
 const browser = await chromium.launch({channel:'msedge',headless:true});
@@ -41,7 +42,7 @@ try {
     const req=route.request();
     if(req.url()===origin+'/checkout') return route.fulfill({contentType:'text/html',body:'<main></main>'});
     requests.push([req.url(),req.postData()]);
-    return route.fulfill({json:{sessionId:'fake-session',test:true}});
+    return route.fulfill({json:{sessionId:'fake-session',test:false}});
   });
   await page.goto(origin+'/checkout');
   await page.addScriptTag({content:bundle.outputFiles[0].text});
@@ -49,11 +50,11 @@ try {
   await pay.click();
   await page.waitForFunction(()=>window.opens===1);
   assert.equal(await page.evaluate(()=>window.src),'https://checkout.epayco.co/checkout-v2.js');
-  assert.deepEqual(await page.evaluate(()=>window.options),{sessionId:'fake-session',type:'onpage',test:true});
+  assert.deepEqual(await page.evaluate(()=>window.options),{sessionId:'fake-session',type:'onpage',test:false});
   await page.evaluate(()=>window.hooks.onClosed());
   await pay.click();
   await page.waitForFunction(()=>window.opens===2);
-  assert.deepEqual(requests,[[origin+'/api/davipay/session',JSON.stringify({reference:'SOFT-1796396400000-demo'})]]);
+  assert.deepEqual(requests,[[origin+'/api/davipay/session',JSON.stringify({reference:'SOFT-1796396400000-demo',live:true})]]);
   await page.evaluate(()=>window.hooks.onResponse({ref_payco:'123',status:'APPROVED'}));
   assert.equal(await page.evaluate(()=>window.destination),'/gracias?smart=1&ref=SOFT-1796396400000-demo&city=Valledupar&ref_payco=123');
   assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
@@ -73,7 +74,7 @@ try {
   await page.getByText('Pago sin confirmar').waitFor();
   assert.equal(checks,5);
   assert.equal(await pay.count(),0);
-  status={ok:false,status:'DECLINED',retry:true,total:41000};
+  status={ok:false,status:'DECLINED',test:false,retry:true,total:41000};
   await page.evaluate(()=>{window.destination+='&consulta=1';window.result()});
   await pay.click();
   await page.waitForFunction(()=>window.opens===3);

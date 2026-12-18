@@ -1,3 +1,4 @@
+// SC1. Compartir con DaviPay el aviso original de venta sin incluir datos bancarios.
 // SC1. Compartir ntfy y Pushover con la cola de Smart Checkout. Distinguir revisión de venta confirmada.
 // Fase 3. Confirma la venta verificada con Wompi y distingue la recuperación de inventario del cobro.
 import crypto from "crypto";
@@ -48,6 +49,17 @@ export function validarChecksumEventoWompi(
   concat += String(timestamp ?? "") + eventsSecret;
   const local = crypto.createHash("sha256").update(concat).digest("hex");
   return crypto.timingSafeEqual(Buffer.from(local, 'hex'), Buffer.from(signature.checksum, 'hex'));
+}
+
+export function mensajeVenta(pedido: {detalle_compra:unknown;monto_total:unknown;nombre_cliente:unknown;ciudad:unknown}) {
+  const detalle = normalizarDetalleCompra(pedido.detalle_compra);
+
+  let resumenArticulos = "";
+  for (const line of detalle) {
+    if (line.es_envio) continue;
+    resumenArticulos += `• ${line.nombre} (Talla: ${(line.talla as { nombre?: string } | null)?.nombre || "Única"}) x${line.quantity}\n`;
+  }
+  return `¡Se ha realizado una venta por $${Number(pedido.monto_total as number).toLocaleString("es-CO")}!\n\nCliente: ${pedido.nombre_cliente}\nCiudad: ${pedido.ciudad}\n\nArtículos:\n${resumenArticulos}`;
 }
 
 async function enviarNotificacionPushover(mensaje: string, revision = false) {
@@ -240,13 +252,15 @@ export async function procesarPedidoWompiAprobado(
   }
 
   // --- Descuento de stock (solo si no se había hecho antes) ---
-  const detalle = normalizarDetalleCompra(pedido.detalle_compra);
-
-  let resumenArticulos = "";
-  for (const line of detalle) {
-    if (line.es_envio) continue;
-    resumenArticulos += `• ${line.nombre} (Talla: ${(line.talla as { nombre?: string } | null)?.nombre || "Única"}) x${line.quantity}\n`;
-  }
+  // LEGACY-WOMPI | SC1 | INICIO · Compartir el formato original mediante mensajeVenta.
+  //  const detalle = normalizarDetalleCompra(pedido.detalle_compra);
+  //
+  //  let resumenArticulos = "";
+  //  for (const line of detalle) {
+  //    if (line.es_envio) continue;
+  //    resumenArticulos += `• ${line.nombre} (Talla: ${(line.talla as { nombre?: string } | null)?.nombre || "Única"}) x${line.quantity}\n`;
+  //  }
+  // LEGACY-WOMPI | SC1 | FIN
 
   // El RPC valida stock>=qty por línea. Si el descuento falla (RPC caído o talla
   // agotada), el pedido queda APROBADO + stock_descontado=false para reintento,
@@ -267,7 +281,11 @@ export async function procesarPedidoWompiAprobado(
   // Notificar solo en la primera aprobación (recienAprobado). En reintentos para
   // recuperar el descuento la venta ya fue notificada, así que se evita duplicar.
   if (recienAprobado) {
-    const mensajePush = `¡Se ha realizado una venta por $${Number(pedido.monto_total as number).toLocaleString("es-CO")}!\n\nCliente: ${pedido.nombre_cliente}\nCiudad: ${pedido.ciudad}\n\nArtículos:\n${resumenArticulos}`;
+  // LEGACY-WOMPI | SC1 | INICIO · Compartir el formato original mediante mensajeVenta.
+  //    const mensajePush = `¡Se ha realizado una venta por $${Number(pedido.monto_total as number).toLocaleString("es-CO")}!\n\nCliente: ${pedido.nombre_cliente}\nCiudad: ${pedido.ciudad}\n\nArtículos:\n${resumenArticulos}`;
+  // LEGACY-WOMPI | SC1 | FIN
+    const mensajePush = mensajeVenta({detalle_compra:pedido.detalle_compra, monto_total:pedido.monto_total,
+      nombre_cliente:pedido.nombre_cliente, ciudad:pedido.ciudad});
     const notificado = await enviarNotificacionAdmin(mensajePush);
     if (!notificado) {
       console.warn("Venta aprobada pero la notificación push no pudo enviarse.", {

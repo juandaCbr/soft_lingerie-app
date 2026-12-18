@@ -1,3 +1,4 @@
+// SC1. Permitir reintentos reales solo al recibir un estado terminal verificado.
 // SC1. Usar la cobertura del servidor tras confirmar Smart Checkout sin depender de la URL.
 // SC1. Permitir otro intento solo si la API verificó la cancelación de este pedido.
 // SC1. Acotar consultas al servidor y permitir otro intento del mismo pedido solo tras rechazo verificado.
@@ -20,7 +21,7 @@ function GraciasContent() {
     const [esValledupar, setEsValledupar] = useState(false);
     const [paymentState, setPaymentState] = useState<'checking' | 'approved' | 'pending' | 'failed' | 'test' | 'unknown'>('checking');
 
-    const [retry, setRetry] = useState<{query:string;total:number}|null>(null);
+    const [retry, setRetry] = useState<{query:string;total:number;live:boolean}|null>(null);
     const query = searchParams.toString();
     const cartContext = useCart();
     const clearCart = useEffectEvent(() => cartContext?.clearCart?.());
@@ -65,7 +66,7 @@ function GraciasContent() {
                 }
                 if (smart && response.ok && result.retry === true && ['DECLINED','FAILED','CANCELLED'].includes(result.status)
                     && Number.isSafeInteger(result.total) && result.total > 0) {
-                    setRetry({query,total:result.total});
+                    setRetry({query,total:result.total,live:result.test===false});
                     setPaymentState('failed');
                     return;
                 }
@@ -106,7 +107,7 @@ function GraciasContent() {
                 paymentState === 'failed' && retry?.query === query ? 'Conservamos tu carrito. Puedes volver a pagar este pedido.' :
                 'Conservamos tu carrito. Consulta el estado de tu pedido antes de intentar otro pago.'}</p>
             {paymentState === 'failed' && retry?.query === query &&
-                <SmartCheckout key={query} reference={referencia} total={retry.total} city={searchParams.get('city') || ''}/>}
+                <SmartCheckout live={retry.live} key={query} reference={referencia} total={retry.total} city={searchParams.get('city') || ''}/>}
             {paymentState === 'unknown' && <button className="underline" onClick={()=>window.location.reload()}>Volver a verificar</button>}
             <p>Referencia: {referencia}</p>
             <Link className="inline-block underline" href={`/rastreo?ref=${encodeURIComponent(referencia)}`}>Consultar mi pedido</Link>

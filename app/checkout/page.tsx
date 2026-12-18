@@ -1,3 +1,4 @@
+// SC1. Identificar sesiones reales del pedido sin aceptar el modo desde la URL.
 // SC1. Avisar antes de reservar la factura única real según la cotización devuelta por el servidor.
 // SC1. Elegir el paso alojado con el selector del servidor. No cargar scripts Wompi durante Smart Checkout.
 /**
@@ -45,6 +46,7 @@ export default function CheckoutPage() {
   const { cart, totalPrice, clearCart } = useCart();
   const router = useRouter();
   const [gateway,setGateway] = useState<'smart'|'wompi'|'blocked'>();
+  const [live,setLive] = useState(false);
   const [pilot,setPilot] = useState(false);
   const [quoted,setQuoted] = useState(0);
   useEffect(()=>{
@@ -196,6 +198,7 @@ export default function CheckoutPage() {
       if (!response.ok) throw new Error(result.error || 'No se pudo preparar el pedido');
       if (gateway==='smart' && result.total!==totalConEnvio) throw new Error('El total cambió. Revisa tu carrito.');
       setPilot(result.pilot===true);
+      setLive(result.live===true);
       setQuoted(result.total);
       setReferenciaUnica(result.reference);
       setPedidoIdExistente(result.id);
@@ -264,7 +267,7 @@ export default function CheckoutPage() {
               cartEmpty={cart.length === 0}
             />
           ) : gateway==='smart' ? (
-            <SmartCheckout pilot={pilot} reference={referenciaUnica} total={quoted} city={formData.ciudad} edit={()=>setPreparandoPago(false)}/>
+            <SmartCheckout live={live} pilot={pilot} reference={referenciaUnica} total={quoted} city={formData.ciudad} edit={()=>setPreparandoPago(false)}/>
           ) : (
             <CheckoutPaymentStep
               metodosPago={metodosCheckout}

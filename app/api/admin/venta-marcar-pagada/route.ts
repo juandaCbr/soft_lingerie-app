@@ -1,6 +1,8 @@
+// Posmigración DaviPay. Validar IDs del panel antes de operar en Supabase sin omitir controles de pago.
 // L4. Retirar bloques históricos sin cambiar el flujo activo.
 // L3. Confirmar pagos manuales en Supabase sin reescribir identificadores ni saltar el control de intentos.
 // Fase 3. Permite la gestión manual histórica y separa los pedidos del motor con intentos.
+import { normalizarVentaId } from "@/app/lib/venta-id";
 import { createClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
@@ -64,14 +66,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Servidor sin service role" }, { status: 500 });
   }
 
-  let body: { ventaId?: string };
+  let body: { ventaId?: unknown };
   try {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: "JSON inválido" }, { status: 400 });
   }
 
-  const ventaId = body.ventaId?.trim();
+  const ventaId = normalizarVentaId(body?.ventaId);
   if (!ventaId) {
     return NextResponse.json({ error: "ventaId requerido" }, { status: 400 });
   }

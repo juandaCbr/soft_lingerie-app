@@ -1,3 +1,4 @@
+// Posmigración DaviPay. Probar IDs numéricos y de texto del panel con Supabase simulado.
 // Posmigración DaviPay. Simular la RPC de limpieza sin conectar a Supabase ni alterar ventas.
 // L4. Retirar bloques históricos sin cambiar el flujo activo.
 // L3. Probar referencias históricas y confirmación administrativa sin conectar a Supabase.
@@ -88,7 +89,7 @@ for (const resultado of ['eliminado', 'archivado', 'conflicto', 'error']) {
       resultado === 'error' ? { error: { message: 'detalle privado' } } : { data: resultado } });
     const { POST } = load('app/api/admin/venta-eliminar-pendiente/route.ts');
     const response = await POST(new Request('https://tienda.example/api/admin/venta-eliminar-pendiente', {
-      method: 'POST', body: JSON.stringify({ ventaId: '123' }),
+      method: 'POST', body: JSON.stringify({ ventaId: resultado === 'archivado' ? 123 : '123' }),
     }));
     assert.deepEqual(state.rpcs, [{ name: 'limpiar_pedido_pendiente', args: { p_id: '123' } }]);
     assert.equal(response.status, resultado === 'error' ? 500 : resultado === 'conflicto' ? 409 : 200);
@@ -667,7 +668,7 @@ test('L3 la aprobación manual respeta ambas referencias y bloquea pedidos con i
     const h=harness({perfiles:{es_admin:true},transacciones_pago:attempts,
       ventas_realizadas:{id:'123',estado_pago:'PENDIENTE',stock_descontado:false,
         referencia_pedido:reference,referencia_wompi:reference?null:'HIST-123'}});
-    const response=await h.load('app/api/admin/venta-marcar-pagada/route.ts').POST(request({ventaId:'123'}));
+    const response=await h.load('app/api/admin/venta-marcar-pagada/route.ts').POST(request({ventaId:reference ? 123 : '123'}));
     assert.equal(response.status,expected);
     assert.equal(h.state.writes.length,expected===200?1:0);
     if(expected===200) assert.equal(JSON.stringify(h.state.writes[0].value),'{"estado_pago":"APROBADO"}');

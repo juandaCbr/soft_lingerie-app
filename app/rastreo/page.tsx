@@ -4,12 +4,13 @@
 // SC1. Proyectar solo datos de seguimiento. Conservar búsquedas históricas sin interpolar filtros del cliente.
 // SC1. Permitir rastreo exacto por referencia del motor cuando viene del checkout alojado. Mantener consultas históricas.
 // 2026-12-18. Envolver la referencia larga en el cuadro de resultado (min-w-0 + break-words) para que no desborde la tarjeta.
+// 2026-12-18. Añadir reset: limpiar dentro del buscador (X) y botón "Nueva búsqueda" tras un resultado o error.
 "use client";
 
-import { useState, useEffect, Suspense, useCallback } from 'react';
+import { useState, useEffect, useRef, Suspense, useCallback } from 'react';
 import { camposRastreo, referenciaPedido } from '@/app/lib/referencia-pedido';
 import { supabase } from '@/app/lib/supabase';
-import { Search, Package, Truck, CheckCircle2, ArrowRight, Loader2, MapPin, Bike, Copy, Mail, MessageCircle } from 'lucide-react';
+import { Search, Package, Truck, CheckCircle2, ArrowRight, Loader2, MapPin, Bike, Copy, Mail, MessageCircle, RotateCcw, X } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
@@ -34,6 +35,7 @@ function RastreoContent() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const searchParams = useSearchParams();
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const ejecutarBusqueda = useCallback(async (termino: string) => {
     if (!termino) return;
@@ -113,6 +115,14 @@ function RastreoContent() {
     toast.success("Número de guía copiado");
   };
 
+  /** Limpia la consulta y el resultado, y devuelve el foco al buscador para empezar de nuevo. */
+  const resetear = () => {
+    setBusqueda('');
+    setPedido(null);
+    setError('');
+    inputRef.current?.focus();
+  };
+
   const obtenerProgreso = (estado: string) => {
     if (estado === 'ENTREGADO') return 100;
     if (estado === 'ENVIADO') return 66;
@@ -143,11 +153,22 @@ function RastreoContent() {
           <label className="sr-only" htmlFor="busqueda-pedido">Correo, número de pedido o guía</label>
           <input
             id="busqueda-pedido"
+            ref={inputRef}
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
             placeholder="ejemplo@correo.com o SOFT-123..."
-            className="w-full rounded-full bg-white py-5 pl-7 pr-20 text-base font-medium text-ink shadow-xl shadow-ink/10 outline-none ring-1 ring-ink/5 transition placeholder:text-ink/40 focus:ring-2 focus:ring-brand-primary"
+            className={`w-full rounded-full bg-white py-5 pl-7 pr-20 text-base font-medium text-ink shadow-xl shadow-ink/10 outline-none ring-1 ring-ink/5 transition placeholder:text-ink/40 focus:ring-2 focus:ring-brand-primary ${busqueda && !loading ? 'pr-28' : ''}`}
           />
+          {busqueda && !loading && (
+            <button
+              type="button"
+              onClick={resetear}
+              aria-label="Limpiar y empezar una búsqueda nueva"
+              className="absolute right-16 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full text-ink/45 transition-colors hover:bg-brand-accent/60 hover:text-ink active:scale-95"
+            >
+              <X size={18} aria-hidden />
+            </button>
+          )}
           <button
             disabled={loading}
             aria-label="Buscar pedido"
@@ -249,6 +270,18 @@ function RastreoContent() {
                 ))}
               </div>
             </div>
+          </div>
+        )}
+
+        {(pedido || error) && (
+          <div className="mt-8 flex justify-center">
+            <button
+              type="button"
+              onClick={resetear}
+              className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-6 text-sm font-semibold text-ink shadow-sm ring-1 ring-ink/10 transition-colors hover:bg-brand-accent/50 hover:ring-brand-primary active:scale-95"
+            >
+              <RotateCcw size={16} aria-hidden /> Nueva búsqueda
+            </button>
           </div>
         )}
 

@@ -4,6 +4,8 @@
  * Panel de inventario: listado de productos, búsqueda/filtros, activar-ocultar en tienda,
  * duplicación vía /api/admin/producto-duplicate, y eliminación delegada a /api/admin/producto-delete.
  * La lista se sincroniza con Supabase Realtime en la tabla `productos` para reflejar cambios sin recargar.
+ * 2026-12-18: "Ocultar/Mostrar" actúa sobre todo el `grupo_id` (visibilidad por producto) y revalida la
+ * caché de ficha y listados, para que un producto oculto no siga apareciendo en el catálogo ni en relacionados.
  */
 
 import { useEffect, useState, useMemo } from 'react';
@@ -29,6 +31,8 @@ type Producto = {
   imagenes_urls?: string[];
   imagenes_locales?: { thumb: string; detail: string }[] | null;
   activo: boolean;
+  /** Agrupa las variantes de color de un mismo producto; define la visibilidad a nivel de producto. */
+  grupo_id?: string | null;
   /** Solo sale en el catálogo por tallas (columna nueva; puede no existir) */
   solo_catalogo?: boolean;
 };
@@ -207,20 +211,38 @@ export default function GestionProductosPage() {
     }
   };
 
-  const toggleActivo = async (id: string, estadoActual: boolean) => {
+  /**
+   * La visibilidad es a nivel de producto, no de variante. Ocultar o mostrar marca `activo`
+   * en todas las variantes que comparten `grupo_id` (o solo la fila si el producto no tiene grupo),
+   * para que el catálogo y "También te puede gustar" dejen de mostrarlo. Luego revalida la caché
+   * de ficha y listados; sin eso, la ficha serviría datos viejos hasta el ISR de 60 s.
+   */
+  const toggleActivo = async (producto: Producto) => {
+    const nuevoEstado = !producto.activo;
     try {
-      const { error } = await supabase
-        .from('productos')
-        .update({ activo: !estadoActual })
-        .eq('id', id);
-
+      const base = supabase.from('productos').update({ activo: nuevoEstado });
+      const { error } = producto.grupo_id
+        ? await base.eq('grupo_id', producto.grupo_id)
+        : await base.eq('id', producto.id);
       if (error) throw error;
 
-      setProductos(productos.map(p =>
-        p.id === id ? { ...p, activo: !estadoActual } : p
-      ));
+      setProductos((prev) => prev.map((p) => {
+        const pertenece = producto.grupo_id ? p.grupo_id === producto.grupo_id : p.id === producto.id;
+        return pertenece ? { ...p, activo: nuevoEstado } : p;
+      }));
 
-      toast.success(!estadoActual ? 'Producto activado' : 'Producto ocultado');
+      try {
+        await fetch('/api/admin/revalidate-display', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({}),
+        });
+      } catch (revErr) {
+        console.warn('[toggle producto] revalidate-display:', revErr);
+      }
+
+      toast.success(nuevoEstado ? 'Producto activado' : 'Producto ocultado');
     } catch (error: any) {
       toast.error('Error al actualizar estado');
       console.error(error);
@@ -366,7 +388,7 @@ export default function GestionProductosPage() {
                       ) : (
                         <button
                           type="button"
-                          onClick={() => toggleActivo(producto.id, producto.activo)}
+                          onClick={() => toggleActivo(producto)}
                           className={`inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 py-2.5 px-4 rounded-2xl text-xs font-bold transition-all ${producto.activo ? 'bg-[#4a1d44] text-white shadow-md' : 'bg-gray-200 text-gray-500 hover:bg-gray-300'}`}
                         >
                           {producto.activo ? <><Eye size={16} /> Visible</> : <><EyeOff size={16} /> Oculto</>}

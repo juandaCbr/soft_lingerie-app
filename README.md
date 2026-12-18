@@ -1,6 +1,7 @@
+<!-- L4. Instalar la tienda con Supabase y Smart Checkout. No publicar secretos ni habilitar cobros locales. -->
 # Soft Lingerie App
 
-Tienda en línea construida con Next.js: catálogo, carrito, checkout con Wompi y panel administrativo.
+Tienda en línea construida con Next.js: catálogo, carrito, checkout alojado con DaviPay y panel administrativo.
 
 **Autor:** Juan David Cabrera Gutierrez — [juandacabrera178@gmail.com](mailto:juandacabrera178@gmail.com)
 
@@ -9,7 +10,7 @@ Tienda en línea construida con Next.js: catálogo, carrito, checkout con Wompi 
 - [Node.js](https://nodejs.org/) 20 o superior (recomendado)
 - npm (incluido con Node)
 - Cuenta [Supabase](https://supabase.com/) y proyecto configurado
-- Cuenta [Wompi](https://wompi.co/) para pagos (claves de prueba o producción)
+- Cuenta DaviPay para el checkout alojado. La plantilla inicia con los pagos bloqueados.
 
 ## Instalación
 
@@ -35,7 +36,7 @@ Copy-Item .env_example .env
 cp .env_example .env
 ```
 
-3. Abre `.env` y sustituye cada valor placeholder por tus credenciales reales (Supabase, Wompi, etc.). Las variables están comentadas en `.env_example` para orientarte.
+3. Abre `.env` y sustituye cada valor placeholder por tus credenciales reales (Supabase y servicios que vayas a usar). Las variables están comentadas en `.env_example` para orientarte.
 
 4. En el panel de Supabase, en **Authentication → URL Configuration**, añade la URL de tu app (por ejemplo `http://localhost:3000` y la de producción) en **Redirect URLs** si usas recuperación de contraseña o registro desde checkout.
 
@@ -46,7 +47,9 @@ cp .env_example .env
 | `NEXT_PUBLIC_SUPABASE_URL` | URL del proyecto Supabase |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Clave anónima (cliente) |
 | `SUPABASE_SERVICE_ROLE_KEY` | Clave de servicio (solo servidor: APIs checkout, admin) |
-| `NEXT_PUBLIC_WOMPI_*`, `WOMPI_*` | Integración de pagos Wompi |
+| `PAYMENT_PROVIDER`, `DAVIPAY_PAYMENT_MODE` | Selector y ambiente de pago. Mantén los valores de la plantilla hasta configurar el entorno. |
+| `CHECKOUT_SESSION_SECRET` | Secreto aleatorio y estable de 32 bytes en hexadecimal, solo en servidor. |
+| `DAVIPAY_PUBLIC_KEY`, `DAVIPAY_PRIVATE_KEY`, `DAVIPAY_CUSTOMER_ID`, `DAVIPAY_P_KEY` | Credenciales de Smart Checkout, solo en servidor. |
 | `PUSHOVER_*` | Notificaciones push al admin (opcional) |
 | `NEXT_PUBLIC_SITE_URL` | URL pública del sitio |
 | `UPLOAD_DIR` | Ruta local para subidas de imágenes |
@@ -116,7 +119,9 @@ npm run test:images # Regresión de imágenes: disco temporal, sin red ni base d
 
 ## Despliegue
 
-Genera un build con `npm run build`, configura las mismas variables de entorno en tu servidor (VPS, hosting, etc.) y asegúrate de que `NEXT_PUBLIC_SITE_URL` apunte al dominio público (por ejemplo `https://tu-dominio.com`).
+En Contabo, tras publicar en `main`, ejecuta `~/htdocs/deploy.sh` como usuario de la tienda. El archivo reside fuera del repositorio. Compila un clon y gestiona la aplicación y el lector de confirmaciones de PM2. Las migraciones SQL se revisan por separado.
+
+Consulta la [guía de pagos](docs/payments/README.md) y el [estado del despliegue](docs/payments/migration-progress.md) antes de cambiar el ambiente o el mantenimiento.
 
 ## Licencia
 

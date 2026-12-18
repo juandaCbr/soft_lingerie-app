@@ -1,18 +1,14 @@
-<!-- Fase 14.1. Índice de retiradas sin autorización de borrado. Depende de la conciliación histórica. -->
-# Limpieza pendiente
+<!-- L4. Registro de retiradas en Git. Conservar datos históricos y los controles compartidos de Supabase. -->
+# Limpieza de la integración anterior
 
-Conservar todos los archivos y revisar cada bloque con el usuario. Localizar por `git grep -n 'LEGACY-WOMPI .*INICIO' -- app modules scripts tests`. Las líneas son orientativas. Detalle 01–20 en `git show 6d2af61:docs/payments/cleanup-review.md`.
-
-| Marcas | Archivo y líneas | Reemplazo y prueba |
+| Fase | Cambio | Referencia |
 | --- | --- | --- |
-| 01–04 | app/api/checkout/order/route.ts 5,11,38,96 | Sesión y cotización compartidas |
-| 05–11 | app/api/pagos/route.ts 6,12,38,58,68,77,177 | Firma de fila, cotización y centavos exactos |
-| 12–13 | app/lib/payment-security.ts 3,40 | session.ts |
-| 14–15 | app/lib/procesar-pedido-wompi-aprobado.ts 160,282 | stockPendiente |
-| 16–18 | scripts/payment-flow.test.cjs 24,109,367 | Regresión de 01–18 |
-| 19 | tests/payments/preview/build.mjs 11 | Ambas vistas y sus verificadores |
-| 20 | app/api/admin/venta-eliminar-pendiente/route.ts 92 | Borrado condicional, payment-flow y postgres-concurrency |
-| 21–23 | card.ts 24, daviplata.ts 33, pse.ts 40 | Simulación explícita, policy.test.ts y pruebas del método |
-| 24–25 | server.ts 10,21 | Transporte limitado de bancos y login, policy.test.ts |
+| L1 | Avisos de venta y revisión independientes de la pasarela | 90303aa |
+| L2 | Retirada de 14 archivos exclusivos, incluidas cinco rutas de API | a095f7b |
+| L3 | Referencia común en panel y rastreo, sin modificar los pedidos históricos | 7119a5c |
+| L3 | Retorno sin ciudad en la URL | 353d093 |
+| L4 | Retirada de comentarios, variables obsoletas y reglas antiguas del ejemplo de nginx | 4beeec2 |
 
-21–25 pertenecen a modules/payments/adapters/davipay. Antes del corte acordar fecha, responsable, reversión y plazo de avisos. No redirigir intentos abiertos. Conciliar pendientes, discrepancias y stock antes de retirar canales de confirmación, llaves, proxy o pruebas. Conservar rastreo, referencias y sufijos. No se consultaron pedidos reales.
+La columna `referencia_wompi` sigue disponible para leer pedidos antiguos. El proxy rechaza clientes que llamen a las rutas retiradas. El simulador filtra variables antiguas para evitar heredar secretos. No se modificaron el esquema, los pedidos ni la configuración del VPS.
+
+El inventario previo se conserva en `git show 353d093:docs/payments/cleanup-review.md`. Para comparar el código anterior a la retirada de rutas usar 90303aa. La etiqueta v1.0-pre-davipay corresponde al estado anterior a la migración completa.

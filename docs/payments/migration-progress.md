@@ -1,7 +1,7 @@
-<!-- L3. Panel, rastreo y retorno de Smart Checkout. Preservar referencias históricas de Supabase. -->
+<!-- L4. Progreso de la limpieza de Smart Checkout. Mantener el historial y separar el entorno local de Contabo. -->
 # Soft Lingerie · DaviPay Smart Checkout
 
-**L3 en refactor/limpieza-wompi.** L1 y L2 publicadas en 90303aa y a095f7b. En 7119a5c el panel y el rastreo comparten la referencia actual con lectura histórica. La confirmación manual ya no modifica la referencia. El retorno del SDK usa el tipo de entrega calculado por el servidor y omite la ciudad. Pasaron 61 pruebas de pagos y mantenimiento, TypeScript y Edge sin red. ESLint conserva los mismos 18 errores y 7 advertencias del panel que en L2. Sin cambios en Supabase ni producción. Commit local al verificar cada corrección. Publicación de L3 y paso a L4 pendientes de autorización.
+**L4 en refactor/limpieza-wompi.** L1 a L3 publicadas hasta 353d093. El commit 4beeec2 retira 56 bloques comentados y las variables antiguas de la plantilla. También se retiraron cinco variables del .env local, fuera de Git. Pasaron 61 pruebas de flujo y mantenimiento, 82 del motor y TypeScript. El panel tenía 18 errores y 7 advertencias de ESLint antes de L3. Pendientes publicación de L4 y autorización de L5. Guardar cada corrección verificada en un commit local. Solicitar autorización antes de subir cambios, avanzar de fase o intervenir en producción.
 
 **Producción confirmada.** El piloto PSE de $7.500 COP quedó aprobado y conciliado en una consulta con versión 2. El propietario confirmó la apertura pública de eb6b408 con mantenimiento desactivado, DaviPay live, inicio, carrito, checkout y lector verificados. Pendiente verificar el aviso de la primera venta pública.
 
@@ -25,7 +25,7 @@ Las instrucciones siguientes corresponden al simulador de 14.12. No usar este la
 
 ## Selector local
 
-14.8. PAYMENT_PROVIDER=wompi por defecto. Con PAYMENT_PROVIDER=davipay y DAVIPAY_PAYMENT_MODE=simulation en desarrollo o pruebas, usar el origen local exacto de NEXT_PUBLIC_SITE_URL. Reiniciar Next tras cambios. GET /api/checkout/provider muestra la selección. Con el servidor Next normal, /checkout en simulación solo muestra el diagnóstico. Las rutas Wompi y la escritura de pedidos del checkout anterior quedan bloqueadas. La configuración inválida de DaviPay no deriva a Wompi. No cambiar a Wompi para ensayar compras con la base alojada.
+Sin proveedor configurado, el checkout permanece bloqueado. Para el simulador aislado usar PAYMENT_PROVIDER=davipay y DAVIPAY_PAYMENT_MODE=simulation en desarrollo o pruebas, con NEXT_PUBLIC_SITE_URL local. Reiniciar Next tras cambios. GET /api/checkout/provider informa el estado. Con el servidor Next normal, /checkout en simulación solo muestra el diagnóstico.
 
 **Arranque aislado en Windows con PostgreSQL 17.** Desde la raíz ejecutar `node scripts/davipay-local.mjs` con el puerto 3000 libre y sin otro servidor Next en este repositorio. Abrir http://127.0.0.1:3000/checkout. El lanzador admite GET del checkout, estado y /admin local de solo lectura y POST /simulation del mismo origen. Sustituye las credenciales en el proceso, inicia PostgreSQL en loopback y prepara 2 productos, 12 unidades y 1 pedido ficticio de $41.000 COP incluido envío local. El estado consulta los conteos mediante psql. Ctrl+C detiene los servicios y descarta los datos. Para verificación automática usar `node scripts/davipay-local.mjs --check` (puertos temporales y prueba de desconexión). El formulario solo se monta mediante el lanzador aislado.
 
@@ -45,9 +45,9 @@ Con `npm run dev` el Supabase configurado es remoto. El selector no aísla catá
 - Soporte confirmó cuenta, procesamiento directo y [tokenización propia](https://docs.davipay.com/docs/tokenizacion-de-clientes), sin permisos ni cargos adicionales por tokenizar o cobrar una vez. Falta validar cómo usar el token en [Apify](https://api.epayco.co/). [3DS](https://docs.davipay.com/docs/technical-documentation-template) activo solo en checkout alojado. Para Apify falta confirmar ticket y configuración 75. Bre-B oculto hasta anuncio de producción.
 - 14.1 añade `DAVIPAY_PAYMENT_MODE=disabled` en .env_example. Solo `simulation` habilita callbacks locales en desarrollo o pruebas. El transporte de servidor admite login y lectura de bancos. No habilita cobros. En 14.3 se agregó solo NEXT_PUBLIC_DAVIPAY_TOKENIZATION_KEY vacía al .env privado y a .env_example. Nunca copiar las llaves del servidor.
 
-## Qué funciona y qué falta
+## Alcance de las pruebas anteriores
 
-La tienda sigue con Wompi. DaviPay tiene autenticación y lecturas reales. Tarjeta, PSE con Nequi, DaviPlata, confirmación, conciliación e interfaces se probaron con simulaciones. El historial administrativo real está desactivado. Falta conectar y verificar cada canal, historial, recuperación, inventario y notificaciones antes de retirar Wompi.
+El piloto de Smart Checkout verificó PSE en live. Las notas siguientes describen ensayos locales de la integración personalizada, independientes del checkout alojado.
 
 14.3 conecta el formulario de 14.2 a ePayco.js y jQuery mediante LocalCardTokenization solo en localhost, fuera de producción y con llave pública explícita. Las rutas /preview/ existen solo en la prueba. Sin conexión al checkout ni a Apify. El SDK acepta el formulario nativo y requiere $.ajax. Guarda la llave pública y un identificador en el navegador. Antes de usar datos reales, validar con soporte la llave publicable y el manejo de errores. La copia revisada asigna "created" al estado de respuesta en lugar de compararlo. Nunca interpretar un token como aprobación.
 

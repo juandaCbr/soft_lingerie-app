@@ -1,8 +1,8 @@
-<!-- Fase 14.1. Guía del repositorio y entrada a la migración. Consultar solo el detalle necesario. -->
+<!-- L4. Guía del repositorio para DaviPay y Supabase. Conservar datos históricos y los acuerdos de autorización. -->
 
 # AGENTS.md — Soft Lingerie App
 
-Tienda de lencería de Valledupar, Colombia. Catálogo público, carrito de invitado o autenticado, checkout Wompi en dos pasos, rastreo y panel administrativo. UI y mensajes en español colombiano (`es_CO`). Moneda COP.
+Tienda de lencería de Valledupar, Colombia. Catálogo público, carrito de invitado o autenticado, checkout DaviPay en dos pasos, rastreo y panel administrativo. UI y mensajes en español colombiano (`es_CO`). Moneda COP.
 
 ## Migración de pagos
 
@@ -22,7 +22,7 @@ Copiar `.env_example` a `.env` y configurar las variables correspondientes. Nunc
 | Área       | Variables                                                                                                                                                                                                   |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Supabase   | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` (solo servidor)                                                                                                    |
-| Wompi      | `NEXT_PUBLIC_WOMPI_PUBLIC_KEY`, `NEXT_PUBLIC_WOMPI_API_URL` (producción: `https://api.wompi.co/v1`), `WOMPI_PRIVATE_KEY`, `WOMPI_INTEGRITY_SECRET`, `WOMPI_EVENTS_SECRET` (las tres últimas, solo servidor) |
+| DaviPay | `PAYMENT_PROVIDER`, `DAVIPAY_PAYMENT_MODE`, `DAVIPAY_PUBLIC_KEY`, `DAVIPAY_PRIVATE_KEY`, `DAVIPAY_CUSTOMER_ID`, `DAVIPAY_P_KEY`, `CHECKOUT_SESSION_SECRET` (solo servidor) |
 | App        | `NEXT_PUBLIC_SITE_URL`, `UPLOAD_DIR`                                                                                                                                                                        |
 | Opcionales | `PUSHOVER_*`, `NTFY_*`, `NEXT_PUBLIC_GA_ID`, `CRON_SECRET`                                                                                                                                                  |
 
@@ -42,46 +42,37 @@ El alias `@/` apunta a la raíz. Preferir Server Components y usar `"use client"
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Tienda                | `app/page.tsx` (home), `app/productos/CatalogoClient.tsx` (filtros), `app/productos/[id]/ProductClient.tsx` (variantes, tallas y stock), `/carrito`, `/contacto`                                       |
 | Home y UI común       | `app/HomeClient.tsx`, `components/home/`, `components/ProductoCard.tsx`, `components/SizeGuideModal.tsx`                                                                                               |
-| Checkout              | `app/checkout/page.tsx`, `components/checkout/` (`CheckoutShippingForm`, `CheckoutPaymentStep`, `CheckoutOrderSummary`, `CheckoutPaymentDetailPanels`), `components/BotonWompi.tsx`                    |
+| Checkout | `app/checkout/page.tsx`, `components/checkout/` (CheckoutShippingForm, CheckoutOrderSummary, SmartCheckout) |
 | Tipos y configuración | `app/lib/catalog-types.ts`, `components/checkout/checkout-types.ts`, `app/lib/checkout-config.ts`, `app/lib/colombia.ts`                                                                               |
-| Pedidos               | `/gracias` confirma el retorno de Wompi cuando aplica y limpia el carrito. `/rastreo` busca por referencia Wompi, guía o email                                                                         |
+| Pedidos | `/gracias` verifica el pago antes de vaciar el carrito. `/rastreo` admite referencia actual o histórica, guía y correo. |
 | Auth                  | `/login`, `/registro`, `/verificar`. El registro crea una fila en `perfiles`. Configurar las URL de retorno local y de producción en Supabase                                                          |
 | Admin                 | `/admin` (KPIs y Realtime), `/admin/productos` (listado, duplicado y eliminación), `/admin/productos/nuevo`, `/admin/productos/editar/[id]`, `/admin/pedidos`, `/admin/colores`, `/admin/estadisticas` |
 | Paginación de admin   | `components/admin/AdminPaginationBar.tsx`, `app/hooks/useAdminListPagination.ts`                                                                                                                       |
 | Infraestructura       | `app/api/` (Route Handlers), `app/lib/` (helpers), `proxy.ts` (sesión y admin), `app/uploads/[[...path]]/` (imágenes locales)                                                                          |
 
-`app/layout.tsx` monta Navbar, Footer y CartProvider y define metadata global, Open Graph y `metadataBase`. Home y catálogo usan ISR de 60 s. Tras cambios en admin, llamar a `POST /api/admin/revalidate-display`. El sitemap incluye productos activos (`app/sitemap.ts`), `app/robots.ts` define robots y la home incluye JSON-LD Organization y WebSite. La UI usa fondo `#fdf8f6`, acento `#4a1d44`, Inter y Playfair Display (`--font-playfair`), bordes redondeados, sombras suaves y navbar fijo con compensación `pt-16 md:pt-20`. Los scripts de Wompi se cargan en `app/checkout/page.tsx` con `afterInteractive`.
+`app/layout.tsx` monta Navbar, Footer y CartProvider y define metadata global, Open Graph y `metadataBase`. Home y catálogo usan ISR de 60 s. Tras cambios en admin, llamar a `POST /api/admin/revalidate-display`. El sitemap incluye productos activos (`app/sitemap.ts`), `app/robots.ts` define robots y la home incluye JSON-LD Organization y WebSite. La UI usa fondo `#fdf8f6`, acento `#4a1d44`, Inter y Playfair Display (`--font-playfair`), bordes redondeados, sombras suaves y navbar fijo con compensación `pt-16 md:pt-20`. SmartCheckout carga el SDK alojado con afterInteractive.
 
 ## Supabase y acceso
 
 - `app/lib/supabase.ts` usa `createBrowserClient` para los componentes cliente. Solo `proxy.ts` usa `createServerClient` para refrescar la sesión mediante cookies.
 - `proxy.ts` protege `/admin` y redirige a `/login` sin sesión o a `/` si el usuario carece de `perfiles.es_admin`. Las APIs de admin validan sesión y perfil. Reservar la service role para Route Handlers o Server Components.
-- Catálogo en `productos` (variantes agrupadas por `grupo_id`), `producto_colores`, `producto_tallas`, `colores`, `tallas` y `categorias`. Los pedidos están en `ventas_realizadas`, con `estado_pago`, `referencia_wompi`, `detalle_compra`, datos logísticos y `stock_descontado`. El panel admin y `BotonWompi` escuchan cambios en esa tabla mediante Realtime.
+- Catálogo en `productos` (variantes agrupadas por `grupo_id`), `producto_colores`, `producto_tallas`, `colores`, `tallas` y `categorias`. Los pedidos están en `ventas_realizadas`, con `estado_pago`, `referencia_pedido`, `referencia_wompi` (histórica), `detalle_compra`, datos logísticos y `stock_descontado`. El panel admin escucha cambios en esa tabla mediante Realtime.
 - `context/CartContext.tsx` guarda el carrito invitado en `localStorage` (`soft_cart`) y sincroniza el autenticado con `carrito` en Supabase. `addToCart` consulta stock por talla fresco antes de validar cupo.
 
-## Checkout vigente y Wompi
+## Checkout DaviPay
 
-1. **Envío.** `CheckoutShippingForm` recoge contacto y dirección. `POST /api/checkout/order` valida datos, precios y stock en servidor, crea o actualiza la venta `PENDIENTE` y emite una cookie HttpOnly firmada para autorizar `/api/pagos`. Las escrituras de pedidos pasan por el servidor.
-2. **Pago.** `CheckoutPaymentStep` y `BotonWompi` llaman a `POST /api/pagos`. Tarjeta tokeniza en cliente y crea la transacción vía API. Nequi envía push y consulta el estado cada 3 s. PSE usa checkout alojado, igual que Bancolombia si se habilita en UI.
-3. **Confirmación.** El webhook valida checksum con `WOMPI_EVENTS_SECRET` y procesa `transaction.updated` con estado `APPROVED`. `/api/wompi/confirm` consulta a Wompi y procesa idempotentemente como respaldo, incluido el retorno del checkout alojado. `BotonWompi` combina Realtime y polling. Un pago exitoso termina en `/gracias?ref=...&city=...` y vacía el carrito.
+1. El servidor valida contacto, productos, precios y stock en `POST /api/checkout/order`. Persiste la venta pendiente y firma la sesión HttpOnly.
+2. `POST /api/davipay/session` verifica la sesión y reserva una factura mediante la RPC antes de abrir Smart Checkout.
+3. `/api/davipay/confirmation` verifica la firma y encola el aviso. El lector PM2 consulta Apify. El retorno usa `POST /api/davipay/status` como respaldo. No acreditar pagos por datos del navegador.
 
 El envío se cobra online. `CHECKOUT_ENVIO` en `app/lib/checkout-config.ts` define Valledupar a $6.000 COP y el resto a $19.900 COP mediante `getCostoEnvioCheckout` y `esCiudadEnvioLocal`. `detalle_compra` guarda las líneas de producto (ID, nombre, precio, `quantity`, talla, color e imágenes) y una línea de envío con `es_envio: true`, `metodo: "INCLUIDO"` y su precio. El admin sigue interpretando `CONTRAENTREGA` en pedidos históricos mediante `infoEnvio.metodo`.
 
-Tarjeta y Nequi nativos requieren aceptación explícita de ambos contratos con `acceptance_token` y `accept_personal_auth`. PSE recoge las aceptaciones en Wompi. Activar `is_three_ds` requiere implementar los estados y la interfaz del desafío 3DS.
-
-| Ruta Wompi              | Método | Función                                                                         |
-| ----------------------- | ------ | ------------------------------------------------------------------------------- |
-| `/api/wompi/status`     | POST   | Consultar estado con la llave privada y omitir datos personales de la respuesta |
-| `/api/wompi/acceptance` | GET    | Consultar ambos contratos en `/merchants/info` con `x-merchant-public-key`      |
-| `/api/wompi/webhook`    | POST   | Recibir y validar eventos                                                       |
-| `/api/wompi/confirm`    | POST   | Verificar y confirmar pago aprobado como respaldo                               |
-
-**Despliegue del flujo vigente.** Aplicar `scripts/sql/2026-12-04-stock-venta-atomico.sql` antes de desplegar y `scripts/sql/2026-12-04-checkout-server-only.sql` después para cerrar escrituras directas con RLS. Configurar límites y confiar solo en la IP que indica el proxy según `scripts/nginx-payment-api.conf.example`. Aplicar los SQL y los cambios de producción solo con la aprobación indicada arriba.
+**Despliegue.** Usar el archivo externo `~/htdocs/deploy.sh` desde main con autorización. No repetir los SQL de instalación ni el piloto. Ver [pagos](docs/payments/README.md) y [límites de nginx](scripts/nginx-payment-api.conf.example).
 
 ## Inventario y post-pago
 
 - Descontar al aprobar una venta, vía webhook, confirmación o admin (`POST /api/admin/venta-marcar-pagada`). Crear un pedido `PENDIENTE` deja el stock intacto.
-- Preservar la idempotencia de `procesarPedidoWompiAprobado` en `app/lib/procesar-pedido-wompi-aprobado.ts`. Cambia `PENDIENTE` a `APROBADO`, usa `aplicarDescuentoStockVenta` y notifica al admin (ntfy/Pushover). El RPC `descontar_stock_venta` bloquea la venta, llama a `descontar_stock_pedido` y marca `stock_descontado = true` en la misma transacción. Una línea fallida revierte el descuento completo. Un reintento con flag falsa completa el descuento, y con flag verdadera evita duplicarlo.
+- Preservar la idempotencia de `approveOrder` en `modules/checkout/server/approval.ts`. Solo la primera aprobación notifica mediante `app/lib/notificaciones-venta.ts`. El RPC `descontar_stock_venta` bloquea la venta, llama a `descontar_stock_pedido` y marca `stock_descontado = true` en la misma transacción. Una línea fallida revierte el descuento completo. Un reintento con flag falsa completa el descuento, y con flag verdadera evita duplicarlo.
 - `producto_tallas.stock_talla` es la fuente de verdad. Admin aplica las diferencias por talla con UPDATE, INSERT o DELETE según corresponda y recalcula `productos.stock` con `recalcular_stock_producto` desde la suma de tallas. Evitar DELETE+INSERT masivo y escrituras directas del agregado desde el formulario.
 - Eliminar pedidos nunca repone stock. Las ventas `ENTREGADO` quedan como histórico y el panel permite limpiar pendientes mediante `POST /api/admin/venta-eliminar-pendiente`.
 

@@ -1,3 +1,4 @@
+<!-- L4. Seguimiento del checkout de Next.js. Conservar validación en servidor. -->
 # Backlog de mejoras — Soft Lingerie
 
 Documento de trabajo para ejecutar mejoras de forma incremental. Esta lista se
@@ -165,7 +166,7 @@ anterior continúa pendiente.
 
 ## Ya implementado — no planificar como trabajo nuevo
 
-- Widget de Wompi cargado únicamente en `/checkout` con estrategia no bloqueante; los flujos de pago, webhook, descuento de stock y notificaciones no se modificaron.
+- SmartCheckout carga el SDK alojado de DaviPay en el paso de pago. El servidor verifica el resultado.
 - Ficha de producto con ISR de 60 segundos, caché de datos e invalidación desde administración.
 - Buscador del catálogo con estado en URL.
 - Carga progresiva visual de productos.

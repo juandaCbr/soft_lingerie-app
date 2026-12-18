@@ -1,11 +1,12 @@
-<!-- Fase 14.1. Checkout activo y pruebas locales. No ejecutar contra producción. -->
+<!-- L4. Comprobar DaviPay con Supabase y PM2. Mantener las pruebas aisladas de producción. -->
 # Checkout y verificación
 
 Empezar por [estado y acuerdos](migration-progress.md). Auditoría original en `git show 6d2af61:docs/payments/README.md`.
 
-- Mantener dos pasos, identidad visual, COP, carrito, notificaciones, inventario y rastreo histórico. El widget y la biblioteca Wompi se cargan en `app/checkout/page.tsx` con afterInteractive.
-- Envío y pedido pasan por /api/checkout/order. /api/pagos verifica sesión, importe y stock. Conservar CHECKOUT_SESSION_SECRET privado y estable de 32 bytes aleatorios en hexadecimal.
-- Webhook, confirmación y /gracias siguen activos. No interpretar un retorno del navegador como aprobación. Mantener Realtime, sondeo, contratos y excepciones de mantenimiento.
+- El formulario registra el pedido en `/api/checkout/order`. El servidor verifica la sesión firmada y vuelve a cotizar antes de reservar el intento en `/api/davipay/session`.
+- El SDK alojado recibe la sesión de Apify. La tienda comprueba el pago mediante [la cola de confirmaciones](cola-davipay.md) y la consulta de respaldo en `/api/davipay/status`. La primera aprobación real habilita el aviso y el descuento de inventario.
+- En Contabo se usan `PAYMENT_PROVIDER=davipay-smart`, `DAVIPAY_PAYMENT_MODE=live`, `DAVIPAY_QUEUE_ENABLED=true` y `DAVIPAY_PUBLIC_SALES=true`, sin vista previa ni plazo de piloto. La pausa se controla desde el panel. No copiar esta configuración a desarrollo.
+- Mantener `CHECKOUT_SESSION_SECRET` privado y estable. Conservar el acceso de lectura a las referencias históricas y la protección de pedidos con intentos.
 - Borrar pendientes exige PENDIENTE al ejecutar DELETE. HTTP 409 si cambió. No borrar pagos en tránsito.
 
 ## Pruebas desde la raíz

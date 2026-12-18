@@ -1,7 +1,7 @@
-<!-- SC1. Preparar y operar la cola de DaviPay en Contabo con PostgreSQL, Node 22 y PM2. Solo test. -->
+<!-- L4. Operar la cola de DaviPay en Contabo con PostgreSQL, Node 22 y PM2. La instalación SC1 ya ejecutada no se repite. Desplegar solo con ~/htdocs/deploy.sh desde main. -->
 # Verificaciones pendientes de Smart Checkout
 
-## Instalación con autorización del propietario
+## Instalación SC1 (ya ejecutada en producción, no repetir)
 
 1. Mantener la pausa y verificar el respaldo. Ejecutar una sola vez [el SQL incremental](../../scripts/sql/2026-12-17-cola-davipay.sql) en el proyecto de la tienda. No repetir la instalación SC1. El SQL no modifica pedidos ni recupera avisos antiguos.
 2. Como soft-lingerie, desde ~/htdocs, clonar la rama en soft-lingerie.com.cola y pasar el hash completo publicado al script. La versión de partida es 9c112bf.
@@ -12,7 +12,7 @@ git clone --single-branch --branch feature/davipay-smart-checkout https://github
 bash soft-lingerie.com.cola/scripts/deploy-davipay-queue.sh COMMIT_COMPLETO
 ```
 
-El script copia .env y uploads, activa DAVIPAY_QUEUE_ENABLED solo en el clon, verifica mantenimiento y test, compila y conserva soft-lingerie.com.pre-cola. Espera a que soft-lingerie-davipay consulte Supabase antes de reiniciar soft-lingerie. Si falla el arranque, intenta restaurar la versión anterior. No usar el deploy.sh de main. Comprobar que ntfy o Pushover esté configurado para recibir alertas.
+El instalador anterior copiaba .env y uploads, activaba DAVIPAY_QUEUE_ENABLED solo en el clon, verificaba mantenimiento y test, compilaba y conservaba soft-lingerie.com.pre-cola. Esperaba a que soft-lingerie-davipay consulte Supabase antes de reiniciar soft-lingerie. Si fallaba el arranque, intentaba restaurar la versión anterior. Esa instalación ya se ejecutó en producción y no debe repetirse. Los despliegues futuros se realizan con `~/htdocs/deploy.sh` desde main, como soft-lingerie y con autorización, según [estado y acuerdos](migration-progress.md). Comprobar que ntfy o Pushover esté configurado para recibir alertas.
 
 ## Operación
 

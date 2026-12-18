@@ -1,5 +1,12 @@
 "use client";
 
+/**
+ * Tarjeta de producto del catálogo. Uso exclusivo de catálogo y ficha de producto.
+ * 2026-12-18: se restaura la caja blanca con borde y sombra suave del diseño previo al
+ * rediseño de octubre, a petición del propietario. El texto conserva el alineado actual.
+ * Dependencias: image-helper, catalog-types y CartContext. Precaución: no tocar la lógica
+ * de variantes, tallas ni stock al ajustar estilos.
+ */
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -226,11 +233,11 @@ export default function ProductoCard({
   return (
     <Link href={productHref} className="block h-full min-w-0 font-display focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink rounded-[1.75rem]">
       <div
-        className={`group flex h-full flex-col transition-transform duration-500 active:scale-[0.99] ${isAgotado ? "opacity-75" : ""}`}
+        className={`group flex h-full flex-col overflow-hidden rounded-[1.75rem] bg-white shadow-sm ring-1 ring-ink/5 transition-all duration-500 hover:shadow-xl hover:shadow-ink/10 active:scale-[0.99] ${isAgotado ? "opacity-75" : ""}`}
       >
 
         {/* Contenedor de Imagen */}
-        <div className="relative w-full shrink-0 overflow-hidden rounded-[1.5rem] bg-blush/60 pt-[125%] md:rounded-[1.75rem]">
+        <div className="relative w-full shrink-0 overflow-hidden bg-blush/60 pt-[125%]">
 
           {/* OVERLAY AGOTADO */}
           {isAgotado && (
@@ -307,7 +314,7 @@ export default function ProductoCard({
         </div>
 
         {/* Información del Producto */}
-        <div className="relative z-10 flex grow flex-col justify-between px-1 pt-4">
+        <div className="relative z-10 flex grow flex-col justify-between px-4 pb-4 pt-4 md:px-5">
           <div className="flex w-full min-w-0 flex-col items-start">
 
             <h3 className="mb-2 w-full min-w-0 break-words text-base font-semibold leading-snug text-ink hyphens-none md:text-lg">

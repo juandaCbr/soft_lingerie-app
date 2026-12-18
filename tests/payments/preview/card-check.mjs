@@ -1,3 +1,4 @@
+// L4. Retirar bloques históricos sin cambiar el flujo activo.
 ﻿// Fase 14.4. Verifica privacidad y validaciones. Prueba el formulario con esbuild y Edge como check.mjs. SDK ficticio, sin red ni llaves.
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
@@ -58,9 +59,6 @@ try {
     async function submit() {
       await page.evaluate(() => {
         const form = document.querySelector('form');
-        // LEGACY-WOMPI | FASE 14.4 | INICIO · Los ceros ya no son una tarjeta válida.
-        // const values = ['Prueba','test@example.invalid','0000000000000000','12','2099','000'];
-        // LEGACY-WOMPI | FASE 14.4 | FIN
         const values = ['Prueba','test@example.invalid','4242424242424242','12','2099','123'];
         form.querySelectorAll('input').forEach((el,i) => el.value = values[i]);
         if (Array.from(new FormData(form)).length) throw Error('Datos serializables');

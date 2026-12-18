@@ -1,3 +1,4 @@
+# L4. Retirar bloques históricos sin cambiar el flujo activo.
 # SC1. Límites compartidos para el checkout alojado. No registrar parámetros de confirmación ni confiar en IP del navegador.
 # Adaptar al server EXISTENTE de la tienda y al puerto de Next.js.
 # Zonas dentro de http {} (los contadores son compartidos por workers de nginx):
@@ -5,10 +6,7 @@ limit_req_zone $binary_remote_addr zone=soft_checkout_rate:10m rate=8r/m;
 limit_req_zone $binary_remote_addr zone=soft_payment_status:10m rate=120r/m;
 
 # Locations dentro del server {}. No limitar el webhook con la zona del comprador.
-# LEGACY-WOMPI | SC1 | INICIO · Limitar también la sesión alojada.
-# location ~ ^/api/(pagos|checkout/order)$ {
-# LEGACY-WOMPI | SC1 | FIN
-location ~ ^/api/(pagos|checkout/order|davipay/session)$ {
+location ~ ^/api/(checkout/order|davipay/session)$ {
     client_max_body_size 64k;
     limit_req zone=soft_checkout_rate burst=5 nodelay;
     limit_req_status 429;
@@ -18,9 +16,6 @@ location ~ ^/api/(pagos|checkout/order|davipay/session)$ {
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $remote_addr;
 }
-# LEGACY-WOMPI | SC1 | INICIO · Incorporar la consulta alojada.
-# location ~ ^/api/wompi/(status|confirm)$ {
-# LEGACY-WOMPI | SC1 | FIN
 location = /api/davipay/confirmation {
     access_log off;
     client_max_body_size 32k;
@@ -29,7 +24,7 @@ location = /api/davipay/confirmation {
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-Real-IP $remote_addr;
 }
-location ~ ^/api/(wompi/(status|confirm)|davipay/status)$ {
+location = /api/davipay/status {
     client_max_body_size 4k;
     limit_req zone=soft_payment_status burst=20 nodelay;
     limit_req_status 429;

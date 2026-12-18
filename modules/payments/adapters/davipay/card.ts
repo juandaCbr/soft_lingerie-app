@@ -1,3 +1,4 @@
+// L4. Retirar bloques históricos sin cambiar el flujo activo.
 // Fase 14.1. La política privada exige simulación explícita antes de usar callbacks locales.
 import { assertSimulation as assertTest } from './policy';
 /**
@@ -21,11 +22,6 @@ type Simulation = {
   }): Promise<unknown>;
 };
 
-// LEGACY-WOMPI | FASE 14 | INICIO · 14.1. Sustituir el control parcial por la política común, ver policy.test.ts.
-// function assertTest() {
-//   if (process.env.NODE_ENV === 'production') throw new Error('Simulación de tarjeta bloqueada en producción.');
-// }
-// LEGACY-WOMPI | FASE 14 | FIN
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};

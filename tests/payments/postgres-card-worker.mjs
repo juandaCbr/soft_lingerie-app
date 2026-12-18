@@ -1,3 +1,4 @@
+// L4. Retirar bloques históricos sin cambiar el flujo activo.
 ﻿// Fase 14.6. Proceso efímero del ensayo PostgreSQL 17. Solo datos sintéticos y psql local.
 // El arnés suministra el puerto y la contraseña aleatoria. Ningún acceso a Apify ni a .env.
 // Fase 14.7. Recibe la petición ficticia por stdin. Nunca pasar la sesión ni el token como argumentos.
@@ -40,10 +41,6 @@ async function run() {
     for (const ref of await history.pending()) results.push(await reader.recover(ref));
     return results;
   }
-  // LEGACY-WOMPI | FASE 14.7 | INICIO · Separar emisión y verificación para la prueba del navegador.
-  // const order = await history.order(reference);
-  // const cookie = 'soft_checkout_' + reference + '=' + issueSession(reference, order);
-  // LEGACY-WOMPI | FASE 14.7 | FIN
   if (mode === 'session') return issueSession(reference, await history.order(reference));
   const submit = localCardProcessor(merchantId, history, {
     async createPayment(attempt, input) {

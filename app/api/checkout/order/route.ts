@@ -1,37 +1,22 @@
+// L4. Retirar bloques históricos sin cambiar el flujo activo.
 // L2. Aceptar solo pedidos de Smart Checkout con referencia neutral y sesión firmada.
 // SC1. Comunicar el modo real autorizado al cliente desde la configuración privada.
 // SC1. Limitar la compra real al importe cotizado en servidor, incluido el envío.
 import { liveRestricted, pilotAmount, publicSales } from '@/modules/payments/server/smart-config';
 // SC1. Compartir cotización y sesión. Smart usa referencia_pedido y exige la migración previa.
-// Fase 14.8. Bloquear el flujo Wompi antes de consultar Supabase si el selector privado indica simulación o error.
 import { checkoutProvider } from '@/modules/payments/server/checkout-provider';
 // Fase 3. Valida envío y catálogo, guarda el pedido y firma la versión persistida con la clave de la tienda.
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
-// LEGACY-WOMPI | FASE 03 | INICIO · Sesión propia en session.ts.
-// import { allowPaymentRequest, checkoutProof, hasCheckoutProof, paymentClientIp, validPaymentOrigin, validPaymentReference } from '@/app/lib/payment-security';
-// LEGACY-WOMPI | FASE 03 | FIN
 import { allowPaymentRequest, paymentClientIp, validPaymentOrigin, validPaymentReference } from '@/app/lib/payment-security';
 import { issueSession, readSession, sessionFields, sessionKey, sessionSeconds } from '@/modules/checkout/server/session';
 import { COLOMBIA_COMPLETA } from '@/app/lib/colombia';
-// LEGACY-WOMPI | FASE 03 | INICIO · Envío centralizado en quoteOrder.
-// import { getCostoEnvioCheckout } from '@/app/lib/checkout-config';
-// LEGACY-WOMPI | FASE 03 | FIN
 import { quoteOrder } from '@/modules/checkout/server/quote';
 import { normalizeNombreCliente, validarNombreCompleto } from '@/app/lib/utils';
 import { maintenancePurchaseGuard } from '@/app/lib/maintenance';
 
 export async function POST(req: Request) {
-// LEGACY-WOMPI | SC1 | INICIO · Permitir pedidos del adaptador alojado.
-//   const blocked = guardWompi(req);
-// LEGACY-WOMPI | SC1 | FIN
-// LEGACY-WOMPI | L2 | INICIO · Solo el selector del servidor permite registrar pedidos.
-//   const smart = checkoutProvider(req)==='smart';
-//   const column = smart ? 'referencia_pedido' : 'referencia_wompi';
-//   const blocked = smart ? null : guardWompi(req);
-//   if (blocked) return blocked;
-// LEGACY-WOMPI | L2 | FIN
   if (checkoutProvider(req)!=='smart') return Response.json({error:'Checkout no disponible.'},{status:403});
   const column = 'referencia_pedido';
   const maintenance = await maintenancePurchaseGuard();
@@ -53,40 +38,6 @@ export async function POST(req: Request) {
         !COLOMBIA_COMPLETA[form.departamento]?.includes(form.ciudad)) {
       return NextResponse.json({ error: 'Revisa los datos de envío y los productos del carrito.' }, { status: 400 });
     }
-// LEGACY-WOMPI | FASE 03 | INICIO · Validación compartida en quoteOrder y session.ts. Pruebas en payment-flow.test.cjs.
-//     if (reference && (!validPaymentReference(reference) || !hasCheckoutProof(req, reference))) {
-//       return NextResponse.json({ error: 'No se pudo validar la sesión del pedido. Recarga el checkout.' }, { status: 403 });
-//     }
-//     const ref = reference || `SOFT-${Date.now()}-${randomUUID()}`;
-//     const proof = checkoutProof(ref); // Validar configuración antes de escribir.
-//     const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
-//     const { data: productos, error } = await db.from('productos').select('*,producto_tallas(talla_id,stock_talla,tallas(id,nombre)),producto_colores(colores(nombre))')
-//       .in('id', lines.map(line => line?.id));
-//     if (error) throw error;
-//     const seen = new Set<string>();
-//     const detalle: Record<string, unknown>[] = [];
-//     let total = getCostoEnvioCheckout(form.ciudad);
-//     for (const line of lines) {
-//       const p = productos?.find(p => String(p.id) === String(line?.id));
-//       const qty = Number(line?.quantity);
-//       const tallaId = line?.talla_id;
-//       const talla = p?.producto_tallas?.find((t: { talla_id: unknown }) => String(t.talla_id) === String(tallaId));
-//       const tieneTallas = Boolean(p?.producto_tallas?.length);
-//       const stock = tieneTallas ? Number(talla?.stock_talla) : Number(p?.stock);
-//       const variant = `${p?.id}:${tallaId}`;
-//       if (!p || !p.activo || p.solo_catalogo || !Number.isFinite(Number(p.precio)) || Number(p.precio) <= 0 ||
-//           !Number.isSafeInteger(qty) || qty < 1 || qty > 100 || seen.has(variant) ||
-//           (tieneTallas ? !talla : tallaId != null) || !Number.isFinite(stock) || stock < qty || Number(line.precio) !== Number(p.precio)) {
-//         return NextResponse.json({ error: 'Un producto cambió de precio o no tiene stock suficiente. Actualiza el carrito.' }, { status: 409 });
-//       }
-//       seen.add(variant);
-//       total += Number(p.precio) * qty;
-//       detalle.push({ id: p.id, nombre: p.nombre, precio: Number(p.precio), quantity: qty,
-//         talla_id: tallaId ?? null, talla: talla?.tallas ?? null, color: p.producto_colores?.[0]?.colores ?? null,
-//         imagenes_locales: p.imagenes_locales, es_envio: false });
-//     }
-//     detalle.push({ nombre: 'ENVIO (INCLUIDO)', precio: getCostoEnvioCheckout(form.ciudad), quantity: 1, es_envio: true, metodo: 'INCLUIDO' });
-// LEGACY-WOMPI | FASE 03 | FIN
     sessionKey(); // Fallar antes de escribir si falta la configuración privada.
     const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
     if (reference) {
@@ -114,12 +65,6 @@ export async function POST(req: Request) {
     const query = reference
       ? db.from('ventas_realizadas').update(pedido).eq(column, reference).eq('estado_pago', 'PENDIENTE')
       : db.from('ventas_realizadas').insert(pedido);
-// LEGACY-WOMPI | FASE 03 | INICIO · Firmar la venta persistida con caducidad comprobable.
-//     const { data, error: saveError } = await query.select('id').single();
-//     if (saveError || !data) throw saveError || new Error('Pedido no disponible');
-//     const response = NextResponse.json({ id: data.id, reference: ref, total });
-//     response.cookies.set(`soft_checkout_${ref}`, proof, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: 3600, path: '/api' });
-// LEGACY-WOMPI | FASE 03 | FIN
     const { data, error: saveError } = await query.select(sessionFields).single();
     if (saveError || !data) throw saveError || new Error('Pedido no disponible');
     const response = NextResponse.json({ id: data.id, reference: ref, total, pilot:liveRestricted(), live:publicSales() });

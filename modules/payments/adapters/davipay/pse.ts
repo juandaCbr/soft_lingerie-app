@@ -1,3 +1,4 @@
+// L4. Retirar bloques históricos sin cambiar el flujo activo.
 // Fase 14.1. La política privada exige simulación explícita antes de usar callbacks locales.
 import { assertSimulation } from './policy';
 // Fase 6. Preparación PSE de prueba. El transporte se inyecta y permanece desconectado de la tienda.
@@ -37,9 +38,6 @@ function parseRedirect(raw: unknown, invoice: string, pesos: number, origins: re
 
 export function pseTestCreator(options: Options): PaymentCreator<Payer> {
   return {
-    // LEGACY-WOMPI | FASE 14 | INICIO · 14.1. Comprobar la política también al listar. Ver policy.test.ts.
-    // async getPaymentMethods() { return ['PSE']; },
-    // LEGACY-WOMPI | FASE 14 | FIN
     async getPaymentMethods() { assertSimulation(); return ['PSE']; },
     async createPayment(attempt, payer) {
       assertSimulation();

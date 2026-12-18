@@ -1,3 +1,4 @@
+// L4. Retirar bloques históricos sin cambiar el flujo activo.
 ﻿/**
  * Fase 14.6. Inicio simulado con sesión firmada, creador local y reserva en memoria o PostgreSQL.
  * Sin HTTP. Solo una reserva confirmada permite llamar al creador. Nunca reintentar un envío.
@@ -83,9 +84,6 @@ export function localCardProcessor(
     try {
       assertSimulation();
       const observation = await creator.createPayment(structuredClone(current), { token });
-      // LEGACY-WOMPI | FASE 14.6 | INICIO · Registrar antes de devolver el resultado.
-      // return { attemptReference, outcome: normalize(current, observation) };
-      // LEGACY-WOMPI | FASE 14.6 | FIN
       outcome = normalize(current, observation);
       if (outcome !== pendingVerification) external = observation.transactionId ?? null;
     } catch {

@@ -1,3 +1,4 @@
+// L4. Retirar bloques históricos sin cambiar el flujo activo.
 // Fase 14.12. Contrastar las compras de Edge con PostgreSQL temporal. Sin escrituras externas.
 // Fase 14.11. Registrar operaciones ficticias y servir el panel de solo lectura dentro del clúster temporal.
 import {localOrders} from './davipay-orders.mjs';
@@ -52,9 +53,6 @@ async function handleSimulation(req,res,origin) {
     const status = await fetch(origin+'/api/checkout/provider',{redirect:'error',signal:AbortSignal.timeout(8000)});
     const state = await status.json();
     if (!status.ok || state.provider!=='davipay' || !state.simulation || !state.database) return res.writeHead(503).end();
-    // LEGACY-WOMPI | FASE 14.11 | INICIO · Registrar el resultado del simulador, nunca el estado del cliente.
-    // const result = await simulate(JSON.parse(body));
-    // LEGACY-WOMPI | FASE 14.11 | FIN
     const input = JSON.parse(body);
     const result = await simulate(input);
     const receipt = orders.record(input,result);
@@ -157,8 +155,7 @@ try {
   Object.assign(process.env,{
     NODE_ENV:'development',NEXT_TELEMETRY_DISABLED:'1',NEXT_PUBLIC_SITE_URL:origin,
     NEXT_PUBLIC_SUPABASE_URL:'http://127.0.0.1:1',NEXT_PUBLIC_SUPABASE_ANON_KEY:'local',
-    SUPABASE_SERVICE_ROLE_KEY:'',NEXT_PUBLIC_WOMPI_PUBLIC_KEY:'',NEXT_PUBLIC_WOMPI_API_URL:'',
-    WOMPI_PRIVATE_KEY:'',WOMPI_EVENTS_SECRET:'',WOMPI_INTEGRITY_SECRET:'',
+    SUPABASE_SERVICE_ROLE_KEY:'',
     DAVIPAY_PUBLIC_KEY:'',DAVIPAY_PRIVATE_KEY:'',NEXT_PUBLIC_DAVIPAY_TOKENIZATION_KEY:'',
     PUSHOVER_USER_KEY:'',PUSHOVER_API_TOKEN:'',NEXT_PUBLIC_GA_ID:'',UPLOAD_DIR:join(root,'uploads'),
     PAYMENT_PROVIDER:'davipay',DAVIPAY_PAYMENT_MODE:'simulation',CHECKOUT_SESSION_SECRET:key(),
@@ -177,17 +174,11 @@ try {
   query(file('fixtures/davipay-orders.sql'));
   const modulePath = join(root,'simulator.cjs');
   await build({entryPoints:['scripts/davipay-simulation.ts'],bundle:true,platform:'node',outfile:modulePath});
-  // LEGACY-WOMPI | FASE 14.11 | INICIO · Compartir el resumen con el panel local.
-  // simulate = createRequire(import.meta.url)(modulePath).localSimulation(item.precio*item.quantity);
-  // LEGACY-WOMPI | FASE 14.11 | FIN
   const engine = createRequire(import.meta.url)(modulePath);
   simulate = engine.localSimulation(item.precio*item.quantity);
   orders = localOrders(query,engine.paymentSummary);
   renderCheckout = await checkoutDocument(item);
   const page = await fetch(origin+'/checkout',{headers:{accept:'text/html'}});
-  // LEGACY-WOMPI | FASE 14.9 | INICIO · La pantalla de estado se conserva en /api/checkout/provider.
-  // assert.match(await page.text(),/PostgreSQL local · 2 productos · 12 unidades/);
-  // LEGACY-WOMPI | FASE 14.9 | FIN
   assert.equal(page.status,200);
   assert.match(await page.text(),/Conjunto de prueba/);
   assert.match(page.headers.get('content-security-policy'),/form-action 'none'/);
@@ -199,10 +190,6 @@ try {
       console.error(error.message.slice(0,300),error.stack?.split('\n').find(line=>line.includes('local-checkout.mjs')));
       throw error;
     });
-    // LEGACY-WOMPI | FASE 14.11 | INICIO · Ahora cada simulación tiene un pedido local.
-    // assert.equal(query('select count(*) from transacciones_pago','service_role'),'0');
-    // assert.equal(query('select sum(stock_talla) from producto_tallas','service_role'),'12');
-    // LEGACY-WOMPI | FASE 14.11 | FIN
     const soldOut = await fetch(origin+'/simulation',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},
       body:JSON.stringify({id:crypto.randomUUID(),op:'start',shipping:'national',scenario:'aprobado',channel:'CARD'})});
     assert.equal(soldOut.status,409);
@@ -217,10 +204,6 @@ try {
       from producto_tallas`,'service_role'),'0,3,4');
     assert.equal(query('select sum(stock_talla) from producto_tallas','service_role'),'7');
     assert.equal(query('select stock from productos where id=1','service_role'),'3');
-    // LEGACY-WOMPI | FASE 14.12 | INICIO · Diez operaciones, tres pendientes y la plantilla inicial.
-    // assert.equal(query('select count(*) from ventas_realizadas','service_role'),'9');
-    // assert.equal(query('select count(*) from eventos_pago','service_role'),'28');
-    // LEGACY-WOMPI | FASE 14.12 | FIN
     assert.equal(query('select count(*) from ventas_realizadas','service_role'),'11');
     assert.equal(query('select count(*) from eventos_pago','service_role'),'33');
   }

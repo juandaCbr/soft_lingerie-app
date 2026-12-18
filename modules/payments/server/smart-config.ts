@@ -1,7 +1,8 @@
+// L4. Validar la configuración privada de Smart Checkout sin credenciales heredadas.
 // SC1. Autorizar ventas públicas solo con credenciales, cola y dominio de producción sin piloto.
 // SC1. Compra real restringida con pausa, sesión de admin, cola y plazo del servidor.
 // Smart Checkout SC1. Configuración privada y explícita para el checkout alojado.
-// No reutilizar las credenciales de Wompi ni activar pagos con la configuración de simulación.
+// No activar cobros con la configuración de simulación.
 import 'server-only';
 
 export function smartConfig() {

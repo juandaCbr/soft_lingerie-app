@@ -1,3 +1,4 @@
+// L4. Retirar bloques históricos sin cambiar el flujo activo.
 // Fase 14. Eliminación administrativa con Supabase y Next. Verificar el estado al borrar, sin tocar stock.
 import { createClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
@@ -89,9 +90,6 @@ export async function POST(request: Request) {
   }
 
   // No se repone stock: el pedido PENDIENTE nunca descontó inventario.
-  // LEGACY-WOMPI | FASE 14 | INICIO · Una aprobación concurrente podía quedar borrada. Prueba en payment-flow.test.cjs.
-  // const { error: delErr } = await admin.from("ventas_realizadas").delete().eq("id", ventaId);
-  // LEGACY-WOMPI | FASE 14 | FIN
   // La lectura anterior sirve para informar al administrador. El DELETE decide sobre la versión vigente.
   const { data: eliminada, error: delErr } = await admin.from("ventas_realizadas")
     .delete().eq("id", ventaId).eq("estado_pago", "PENDIENTE").select("id").maybeSingle();

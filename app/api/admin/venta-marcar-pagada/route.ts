@@ -1,4 +1,5 @@
-// L2. Confirmar pagos manuales en Supabase sin reescribir identificadores ni saltar el control de intentos.
+// L4. Retirar bloques históricos sin cambiar el flujo activo.
+// L3. Confirmar pagos manuales en Supabase sin reescribir identificadores ni saltar el control de intentos.
 // Fase 3. Permite la gestión manual histórica y separa los pedidos del motor con intentos.
 import { createClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
@@ -99,14 +100,6 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "No se pudo descartar un pago registrado. Revisa el historial." }, { status: 409 });
       }
     }
-// LEGACY-WOMPI | L2 | INICIO · Conservar las referencias históricas tal como se registraron.
-//     const refActual = String(venta.referencia_wompi ?? "").trim();
-//     const sufijoAdmin = " [pago confirmado admin]";
-//     const updateRow: { estado_pago: string; referencia_wompi?: string } = { estado_pago: "APROBADO" };
-//     if (refActual && !refActual.includes("[pago confirmado admin]")) {
-//       updateRow.referencia_wompi = refActual + sufijoAdmin;
-//     }
-// LEGACY-WOMPI | L2 | FIN
 
     const { data: actualizados, error: updErr } = await admin
       .from("ventas_realizadas")

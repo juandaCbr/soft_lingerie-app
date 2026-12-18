@@ -1,4 +1,5 @@
-// L2. Usar ambas referencias de Supabase en todas las búsquedas sin alterar el historial.
+// L4. Retirar bloques históricos sin cambiar el flujo activo.
+// L3. Usar ambas referencias de Supabase en todas las búsquedas sin alterar el historial.
 // SC1. Consultar correos con igualdad y sin comodines. No registrar direcciones del comprador.
 // SC1. Proyectar solo datos de seguimiento. Conservar búsquedas históricas sin interpolar filtros del cliente.
 // SC1. Permitir rastreo exacto por referencia del motor cuando viene del checkout alojado. Mantener consultas históricas.
@@ -25,9 +26,6 @@ const FORMAS_DE_BUSCAR = [
 
 function RastreoContent() {
   const [busqueda, setBusqueda] = useState('');
-// LEGACY-WOMPI | SC1 | INICIO · Tipar el pedido con ambas referencias.
-//   const [pedido, setPedido] = useState<any>(null);
-// LEGACY-WOMPI | SC1 | FIN
   type Pedido = {id:string|number; referencia_pedido?:string|null; referencia_wompi?:string|null; ciudad:string;
     estado_pago:string; estado_logistico:string; empresa_envio:string; numero_guia:string;
     detalle_compra?: {nombre:string;quantity:number;es_envio?:boolean;talla?:{nombre:string}}[]};
@@ -43,17 +41,11 @@ function RastreoContent() {
     setPedido(null);
 
     const queryTerm = termino.trim();
-// LEGACY-WOMPI | SC1 | INICIO · No registrar datos personales ni aceptar sintaxis de filtros.
-//     console.log("Iniciando búsqueda robusta para:", queryTerm);
-// LEGACY-WOMPI | SC1 | FIN
     if (!/^[a-zA-Z0-9@._+ -]{3,150}$/.test(queryTerm)) {
       setError('Verifica la referencia, guía o correo.'); setLoading(false); return;
     }
 
     const realizarBusqueda = async (t: string) => {
-// LEGACY-WOMPI | L2 | INICIO · Incluir la referencia actual al consultar por guía o correo.
-//         .select('id,referencia_wompi,ciudad,estado_pago,estado_logistico,empresa_envio,numero_guia,detalle_compra')
-// LEGACY-WOMPI | L2 | FIN
       if (/^SOFT-\d{13}-[a-zA-Z0-9-]{1,64}$/.test(t)) {
         const result = await supabase.from('ventas_realizadas')
           .select(camposRastreo)
@@ -99,10 +91,6 @@ function RastreoContent() {
   useEffect(() => {
     const ref = searchParams.get('ref');
     if (ref) {
-// LEGACY-WOMPI | SC1 | INICIO · Cancelar la lectura si cambia el retorno.
-//       setBusqueda(ref);
-//       ejecutarBusqueda(ref);
-// LEGACY-WOMPI | SC1 | FIN
       const timer = window.setTimeout(()=>{setBusqueda(ref);void ejecutarBusqueda(ref);},0);
       return ()=>window.clearTimeout(timer);
     }

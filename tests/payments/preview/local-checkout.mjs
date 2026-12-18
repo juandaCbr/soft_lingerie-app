@@ -1,3 +1,4 @@
+// L4. Retirar bloques históricos sin cambiar el flujo activo.
 // Fase 14.12. Compras simuladas en Edge con ambas tarifas y panel de PostgreSQL temporal. Bloquear tráfico externo.
 // Fase 14.11. Verificar comprobantes, panel local y descuentos sin duplicar ventas al repetir la confirmación.
 // Fase 14.10. Verificar los cuatro flujos en Edge. Solo POST al simulador y sin datos del comprador.
@@ -19,9 +20,6 @@ export async function verifyCheckout(origin) {
       const local = width===390;
       const amount = local ? 41000 : 54900;
       const price = '$'+amount.toLocaleString('es-CO');
-      // LEGACY-WOMPI | FASE 14.11 | INICIO · El panel y el checkout comparten contexto.
-      // const page = await browser.newPage({viewport:{width,height:880},serviceWorkers:'block'});
-      // LEGACY-WOMPI | FASE 14.11 | FIN
       const context = await browser.newContext({viewport:{width,height:880},serviceWorkers:'block'});
       const page = await context.newPage();
       page.setDefaultTimeout(5000);
@@ -30,9 +28,6 @@ export async function verifyCheckout(origin) {
       let last;
       page.on('pageerror',e=>errors.push(e.name));
       page.on('console',msg=>{if(msg.type()==='error')errors.push(msg.text().slice(0,90));});
-      // LEGACY-WOMPI | FASE 14.12 | INICIO · Cubrir también la pestaña administrativa.
-      // await page.route('**/*',route=>{
-      // LEGACY-WOMPI | FASE 14.12 | FIN
       await context.route('**/*',route=>{
         const req = route.request();
         if (req.url()===origin+'/admin' && req.method()==='GET') return route.continue();
@@ -64,9 +59,6 @@ export async function verifyCheckout(origin) {
       await button('Confirmar información').click();
       await button('Editar envío').click();
       assert.equal(await field('ciudad').inputValue(),'Medellín');
-      // LEGACY-WOMPI | FASE 14.12 | INICIO · Conservar Medellín en escritorio.
-      // await field('departamento').selectOption('Cesar');
-      // LEGACY-WOMPI | FASE 14.12 | FIN
       if (local) await field('departamento').selectOption('Cesar');
       await button('Confirmar información').click();
       await page.getByText(price,{exact:true}).waitFor();
@@ -123,11 +115,6 @@ export async function verifyCheckout(origin) {
         assert.equal(receipt,'/admin#'+repeated.receipt);
         const approved = ['aprobado','espera','sin-respuesta'].includes(scenario);
         assert.equal(repeated.stockApplied,approved);
-        // LEGACY-WOMPI | FASE 14.12 | INICIO · Actualizar la pestaña abierta desde el comprobante.
-        // const admin = await page.context().newPage();
-        // await admin.goto(origin+receipt);
-        // const order = admin.locator('#'+repeated.receipt);
-        // LEGACY-WOMPI | FASE 14.12 | FIN
         if (approved) { remaining--; paid+=amount; }
         await admin.getByRole('link',{name:'Actualizar'}).click();
         await admin.waitForURL(origin+'/admin');
@@ -161,9 +148,6 @@ export async function verifyCheckout(origin) {
       await button('Validar datos').click();
       await page.getByRole('status').waitFor();
       await simulate('sin-respuesta','Confirmar código','Pago pendiente');
-      // LEGACY-WOMPI | FASE 14.12 | INICIO · Añadir el error antes del último pago.
-      // assert.deepEqual(channels,['CARD','NEQUI','PSE','DAVIPLATA']);
-      // LEGACY-WOMPI | FASE 14.12 | FIN
       assert.deepEqual(channels,['CARD','NEQUI','PSE','DAVIPLATA','DAVIPLATA']);
       assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length+document.cookie.length),0);
       assert.deepEqual(errors,[]);

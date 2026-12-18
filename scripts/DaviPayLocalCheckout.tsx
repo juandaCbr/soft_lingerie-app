@@ -1,3 +1,4 @@
+// L4. Retirar bloques históricos sin cambiar el flujo activo.
 /**
  * Fase 14.11. Comprobante y panel de pedidos ficticios. Simuladores locales en /simulation. Checkout de dos pasos exclusivo del lanzador local. Usa el formulario de la tienda,
  * tarifas COP y validación de tarjeta con un doble local. Sin carrito remoto, SDK externo ni cobros.
@@ -145,9 +146,6 @@ function Payment({city,total,lock,locked}:{city:string;total:number;lock:(value:
           pattern="3[0-9]{9}" maxLength={10} defaultValue={demo.telefono} autoComplete="off"/></label>}
         <button className="rounded-full bg-ink p-4 font-bold text-white">Validar datos</button>
       </form>}
-      {/* LEGACY-WOMPI | FASE 14.10 | INICIO · El simulador incorpora la edición anterior.
-      {ready && <button className="underline" onClick={()=>setReady(false)}>Editar datos de pago</button>}
-      LEGACY-WOMPI | FASE 14.10 | FIN */}
       {ready && <Simulation channel={method==='PSE'&&nequi?'NEQUI':method} city={city} total={total}
         lock={lock} reset={()=>{setReady(false);setNequi(false);lock(false);}}/>}
     </div>

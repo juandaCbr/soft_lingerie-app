@@ -1,3 +1,4 @@
+// L4. Retirar bloques históricos sin cambiar el flujo activo.
 // Fase 14.1. La política privada exige simulación explícita antes de usar callbacks locales.
 import { assertSimulation as assertTest } from './policy';
 // Fase 7. DaviPlata simulado en Node. Una instancia por intento, sin red ni persistencia de OTP.
@@ -30,11 +31,6 @@ function reference(value: unknown) {
   return typeof value === 'string' && /^[1-9]\d{0,19}$/.test(value) ? value : undefined;
 }
 
-// LEGACY-WOMPI | FASE 14 | INICIO · 14.1. Sustituir el control parcial por la política común, ver policy.test.ts.
-// function assertTest() {
-//   if (process.env.NODE_ENV === 'production') throw new Error('Simulación DaviPlata bloqueada en producción.');
-// }
-// LEGACY-WOMPI | FASE 14 | FIN
 
 type Challenge = { id: string; token: string; ref: string; pending: PaymentObservation };
 

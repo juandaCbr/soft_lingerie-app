@@ -1,4 +1,5 @@
-// L2. Probar referencias históricas y confirmación administrativa sin conectar a Supabase.
+// L4. Retirar bloques históricos sin cambiar el flujo activo.
+// L3. Probar referencias históricas y confirmación administrativa sin conectar a Supabase.
 // L2. Verificar los controles de pedido con Smart Checkout simulado sin contactar a proveedores.
 // SC1. Comprobar los canales de aviso con respuestas simuladas sin enviar mensajes.
 // SC1. Validar ventas públicas, avisos tardíos y texto histórico sin tráfico externo.
@@ -32,9 +33,6 @@ function harness(options = {}) {
     let write;
     let single = false;
     const query = new Proxy({}, { get(_, method) {
-      // LEGACY-WOMPI | FASE 03 | INICIO · Simular el retorno completo para firmar la sesión.
-      // if (method === 'then') return (resolve) => resolve({ data: write ? single ? { id: 'order-id' } : [{ id: 'order-id' }] : state[table] ?? null, error: null });
-      // LEGACY-WOMPI | FASE 03 | FIN
       if (method === 'then') return (resolve) => resolve({ data: write ? single ? { id: 'order-id', ...write } : [{ id: 'order-id' }] : state[table] ?? null, error: null });
       return (...args) => {
         if (method === 'single') single = true;
@@ -117,9 +115,6 @@ const order = { estado_pago: 'PENDIENTE', monto_total: 41000, email_cliente: for
 function request(body, { origin = 'https://tienda.example', cookie = '' } = {}) {
   return new Request('https://tienda.example/api/checkout/order', { method: 'POST', headers: { 'content-type': 'application/json', origin, cookie, 'x-real-ip': '203.0.113.8' }, body: JSON.stringify(body) });
 }
-// LEGACY-WOMPI | FASE 03 | INICIO · La sesión se prueba ahora con su emisor independiente.
-// const proof = () => `soft_checkout_${ref}=` + crypto.createHmac('sha256', 'prod_integrity_secret').update(`checkout:${ref}`).digest('hex');
-// LEGACY-WOMPI | FASE 03 | FIN
 const sessions = harness().load('modules/checkout/server/session.ts');
 test('el nuevo motor recupera inventario tras una caída sin iniciar pagos ni repetir una aprobación', async () => {
   const { approveOrder } = harness().load('modules/checkout/server/approval.ts');

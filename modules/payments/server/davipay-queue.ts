@@ -1,9 +1,7 @@
-// L1. Usar notificaciones-venta sin depender de Wompi. Mantener separadas las revisiones y las ventas.
+// L4. Retirar bloques históricos sin cambiar el flujo activo.
+// L1. Usar notificaciones-venta desde el servidor. Mantener separadas las revisiones y las ventas.
 // SC1. Ejecutar una reserva de Supabase con el verificador de Apify. Solo PM2, sin crear cobros.
 import 'server-only';
-// LEGACY-WOMPI | L1 | INICIO · Consumir el módulo común de avisos.
-// import { enviarNotificacionAdmin } from '@/app/lib/procesar-pedido-wompi-aprobado';
-// LEGACY-WOMPI | L1 | FIN
 import { enviarNotificacionAdmin } from '@/app/lib/notificaciones-venta';
 import { VerificationError } from '../adapters/davipay/verification-error';
 import { validInvoice, validPayco } from '../adapters/davipay/smart';

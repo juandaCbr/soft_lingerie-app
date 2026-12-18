@@ -1,4 +1,5 @@
-// L1. Usar notificaciones-venta sin depender de Wompi. Mantener separadas las revisiones y las ventas.
+// L4. Retirar bloques históricos sin cambiar el flujo activo.
+// L1. Usar notificaciones-venta desde el servidor. Mantener separadas las revisiones y las ventas.
 // SC1. Reservar una factura por intento público y notificar solo la primera aprobación verificada.
 // SC1. Indicar cobertura desde la venta autenticada sin exponer la ciudad.
 // SC1. Reservar una única factura real con la RPC atómica de Supabase antes de contactar a Apify.
@@ -15,9 +16,6 @@ import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { validPaymentOrigin, validPaymentReference, allowPaymentRequest, paymentClientIp } from '@/app/lib/payment-security';
 import { maintenancePurchaseGuard } from '@/app/lib/maintenance';
-// LEGACY-WOMPI | L1 | INICIO · Consumir el módulo común de avisos.
-// import { enviarNotificacionAdmin, mensajeVenta } from '@/app/lib/procesar-pedido-wompi-aprobado';
-// LEGACY-WOMPI | L1 | FIN
 import { enviarNotificacionAdmin, mensajeVenta } from '@/app/lib/notificaciones-venta';
 import { approveOrder } from '../../checkout/server/approval';
 import { readSession, sessionFields } from '../../checkout/server/session';

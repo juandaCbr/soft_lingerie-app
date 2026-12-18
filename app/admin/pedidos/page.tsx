@@ -1,4 +1,5 @@
-// L2. Mostrar la referencia común de cada venta de Supabase y distinguir los cobros manuales.
+// L4. Retirar bloques históricos sin cambiar el flujo activo.
+// L3. Mostrar la referencia común de cada venta de Supabase y distinguir los cobros manuales.
 // Fase 12. Panel de ventas React y Supabase. Consulta opcional de historial con autorización en servidor.
 "use client";
 
@@ -475,9 +476,6 @@ function AdminPedidosContent() {
                               <CircleDollarSign size={16} /> Marcar como pagado
                             </button>
                             <p className="text-[12px] text-center opacity-50 font-medium leading-relaxed px-1">
-{/* // LEGACY-WOMPI | L2 | INICIO · Explicar cuándo corresponde la confirmación manual.
-// Tras comprobar el cobro en Wompi: pasa a pagado y descuenta stock como una venta aprobada.
-// LEGACY-WOMPI | L2 | FIN */}
                               Los pagos de DaviPay se confirman automáticamente. Usa esta opción solo si recibiste el pago por otro medio.
                             </p>
                             <button
@@ -512,9 +510,6 @@ function AdminPedidosContent() {
                             )}
                           </>
                         )}
-{/* // LEGACY-WOMPI | L2 | INICIO · Mostrar la referencia sin dirigir a otra pasarela.
-// <a href="https://comercios.wompi.co/" target="_blank" className="w-full bg-gray-50 text-[#4a1d44]/40 py-3 rounded-2xl font-bold text-[12px] uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-white hover:text-[#4a1d44] border border-transparent hover:border-[#4a1d44]/10 transition-all">Auditar en Wompi <ExternalLink size={12} /></a>
-// LEGACY-WOMPI | L2 | FIN */}
                         {referencia && (
                           <p className="break-all text-center text-xs text-ink/70">
                             Referencia del pedido <span className="block font-mono select-all">{referencia}</span>
@@ -577,9 +572,6 @@ function AdminPedidosContent() {
               </div>
               <h2 className="text-2xl font-black font-display">¿Marcar como pagado?</h2>
               <p className="text-sm opacity-60 mt-3 px-2 text-balance">
-{/* // LEGACY-WOMPI | L2 | INICIO · Mantener la advertencia de inventario.
-// Confirma solo si ya verificaste el pago en Wompi (o transferencia). El pedido pasará a <strong>pagado</strong> y se <strong>descontará stock</strong> como en una venta aprobada automáticamente.
-// LEGACY-WOMPI | L2 | FIN */}
                 Verifica que recibiste el dinero por fuera de DaviPay. Al confirmar, el pedido quedará <strong>pagado</strong> y se <strong>descontará el inventario</strong>.
               </p>
               <p className="text-xs font-bold text-[#4a1d44] mt-4">{normalizeNombreCliente(pedidoAMarcarPagado.nombre_cliente ?? '')}</p>

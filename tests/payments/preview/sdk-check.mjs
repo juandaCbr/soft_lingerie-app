@@ -1,3 +1,4 @@
+// L4. Retirar bloques históricos sin cambiar el flujo activo.
 // Fase 14.7. Comparte la prueba aislada con PostgreSQL opcional. Solo rutas interceptadas y entradas ficticias.
 import { pathToFileURL } from 'node:url';
 // Fase 14.4. Comprueba rastros de datos ficticios. Prueba ePayco.js real con Edge, Playwright y esbuild. Sin .env, red ni datos reales.
@@ -65,9 +66,6 @@ export async function checkCardSdk(flow) {
           import {createRoot} from 'react-dom/client';
           import {LocalCardTokenization} from './modules/payments/adapters/davipay/LocalCardTokenization';
           window.tokens = [];
-          // LEGACY-WOMPI | FASE 14.7 | INICIO · Conservar la comprobación unitaria y permitir la integral.
-          // createRoot(document.querySelector('main')).render(<LocalCardTokenization onToken={t => tokens.push(t)} />);
-          // LEGACY-WOMPI | FASE 14.7 | FIN
           const orderReference = ${JSON.stringify(flow?.reference ?? null)};
           function onToken(token) {
             if (!orderReference) return tokens.push(token);

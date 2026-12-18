@@ -1,3 +1,4 @@
+// L4. Retirar bloques históricos sin cambiar el flujo activo.
 // L2. Usar la referencia del pedido y el envío confirmado por el servidor incluso en reintentos.
 // L2. Consultar únicamente el estado firmado de Smart Checkout. No aprobar retornos antiguos.
 // SC1. Permitir reintentos reales solo al recibir un estado terminal verificado.
@@ -41,9 +42,6 @@ function GraciasContent() {
         const confirm = async () => {
             if (!smart || !ref) { setPaymentState('unknown'); return; }
             try {
-// LEGACY-WOMPI | SC1 | INICIO · Seleccionar confirmación según el retorno.
-//                 const response = await fetch('/api/wompi/confirm', {
-// LEGACY-WOMPI | SC1 | FIN
                 attempts++;
                 const response = await fetch('/api/davipay/status', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },

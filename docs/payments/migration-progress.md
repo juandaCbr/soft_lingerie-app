@@ -1,9 +1,11 @@
-<!-- SC1. Apertura en Contabo con Supabase y PM2. No repetir el piloto ni cambiar facturas anteriores. -->
+<!-- SC1. Producción desde main con PM2 y Supabase. No repetir piloto, apertura ni migraciones. -->
 # Soft Lingerie · DaviPay Smart Checkout
 
-**Piloto conciliado.** 952656f desplegado. PSE real por $7.500 COP aprobado, inventario descontado, aviso recibido y cola resuelta en una consulta sin cambiar la versión 2. Apify devolvió test numérico 2 y registro FALSE en live, frente a 1 y TRUE en pruebas.
+**Producción confirmada.** El piloto PSE de $7.500 COP quedó aprobado y conciliado en una consulta con versión 2. El propietario confirmó la apertura pública de eb6b408 con mantenimiento desactivado, DaviPay live, inicio, carrito, checkout y lector verificados. Pendiente verificar el aviso de la primera venta pública.
 
-**Apertura autorizada, pendiente de confirmación del VPS.** El propietario ejecuta scripts/deploy-davipay-public.sh desde el clon soft-lingerie.com.apertura con el commit y la referencia del piloto. Exige la cola resuelta, activa DAVIPAY_PUBLIC_SALES=true con cola y live, retira la vista administrativa y el plazo en el clon. Comprueba PM2 y el proveedor antes de desactivar mantenimiento. Si falla la comprobación pública intenta reactivar mantenimiento sin retirar el lector de pagos reales. Para pausar después usar el panel. No usar el deploy.sh de main ni los scripts anteriores.
+**Git y Contabo.** main incorpora por avance directo los 39 commits hasta eb6b408. La etiqueta v1.0-pre-davipay respalda 6cbd2a2. Conservar ambas ramas de migración. Pendiente confirmar el cambio de rama en el VPS y la instalación del lanzador ~/htdocs/deploy.sh que ejecuta scripts/deploy.sh desde el repositorio. El cambio inicial solo incorpora documentación y el script, sin reiniciar PM2.
+
+**Despliegues futuros.** Ejecutar ~/htdocs/deploy.sh como soft-lingerie. El script exige main, compila el clon antes de parar ambos procesos, copia uploads con la tienda detenida y verifica el lector y el sitio sin cambiar mantenimiento. Si falla la activación intenta restaurar la versión anterior. Los directorios privados ~/htdocs/soft-backup-* pueden contener .env e imágenes. Vigilar espacio y revisar antes de eliminar respaldos. No usar el script antiguo, los instaladores de SC1 ni las rutinas del piloto.
 
 El importe proviene de la cotización del servidor y cada intento público usa factura propia. El aviso de venta recupera el formato original de ntfy y Pushover solo en la primera aprobación. Confirmar la primera compra pública en el panel y la cola sin solicitar un segundo pago.
 

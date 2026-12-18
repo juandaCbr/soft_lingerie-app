@@ -1,9 +1,9 @@
-<!-- SC1. Producción desde main con PM2 y Supabase. No repetir piloto, apertura ni migraciones. -->
+<!-- SC1. Despliegue externo desde htdocs con Git, Supabase y PM2. No repetir la apertura. -->
 # Soft Lingerie · DaviPay Smart Checkout
 
 **Producción confirmada.** El piloto PSE de $7.500 COP quedó aprobado y conciliado en una consulta con versión 2. El propietario confirmó la apertura pública de eb6b408 con mantenimiento desactivado, DaviPay live, inicio, carrito, checkout y lector verificados. Pendiente verificar el aviso de la primera venta pública.
 
-**Git y Contabo.** main incorpora por avance directo los 39 commits hasta eb6b408. La etiqueta v1.0-pre-davipay respalda 6cbd2a2. Conservar ambas ramas de migración. Pendiente confirmar el cambio de rama en el VPS y la instalación del lanzador ~/htdocs/deploy.sh que ejecuta scripts/deploy.sh desde el repositorio. El cambio inicial solo incorpora documentación y el script, sin reiniciar PM2.
+**Git y Contabo.** main incorpora por avance directo los 39 commits hasta eb6b408. La etiqueta v1.0-pre-davipay respalda 6cbd2a2. Conservar ambas ramas de migración. VPS confirmado en main. Sustituir el lanzador por el script completo del commit 9f1d346 antes de actualizar el repositorio en Contabo. Mantener un único deploy.sh en ~/htdocs, fuera de la aplicación. Los despliegues no actualizan ese archivo.
 
 **Despliegues futuros.** Ejecutar ~/htdocs/deploy.sh como soft-lingerie. El script exige main, compila el clon antes de parar ambos procesos, copia uploads con la tienda detenida y verifica el lector y el sitio sin cambiar mantenimiento. Si falla la activación intenta restaurar la versión anterior. Los directorios privados ~/htdocs/soft-backup-* pueden contener .env e imágenes. Vigilar espacio y revisar antes de eliminar respaldos. No usar el script antiguo, los instaladores de SC1 ni las rutinas del piloto.
 

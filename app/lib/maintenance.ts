@@ -1,6 +1,7 @@
+// SC1. Bloquear compras reales sin mantenimiento confirmado y administrador autenticado en Supabase.
 // SC1. Verificar el perfil en cada API de prueba. Nunca guardar permisos en caché.
 import 'server-only';
-import { smartPreviewEnabled } from '@/modules/payments/server/smart-config';
+import { liveRestricted, smartPreviewEnabled } from '@/modules/payments/server/smart-config';
 import { assertAdminSession } from '@/app/lib/admin-auth';
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
@@ -41,7 +42,10 @@ export async function canPreviewStore(): Promise<boolean> {
 /** La pausa sigue vigente para toda compra sin sesión administrativa de prueba. */
 export async function maintenancePurchaseGuard(): Promise<Response | null> {
   try {
-    if (!(await getMaintenanceState(true)).enabled) return null;
+    if (!(await getMaintenanceState(true)).enabled) {
+      if (liveRestricted()) return NextResponse.json({error:'Compra real bloqueada sin mantenimiento.'},{status:403});
+      return null;
+    }
     if (await canPreviewStore()) return null;
     return NextResponse.json({ maintenance: true, redirect: '/mantenimiento',
       error: 'Nuestra tienda está en actualización. Te atendemos por WhatsApp.' },

@@ -1,3 +1,4 @@
+// SC1. Comprobar que dos pedidos distintos no pueden consumir la misma autorización real. Solo SQL temporal.
 // SC1. Verificar reservas, permisos y calendario de la cola en PostgreSQL temporal. Sin datos externos.
 // SC1. Ensayar también la instalación Supabase UUID en otra base del clúster temporal de psql.
 // SC1. Probar el método alojado en PostgreSQL temporal con identificadores ficticios. Sin red externa.
@@ -221,6 +222,15 @@ test('PostgreSQL temporal: concurrencia, permisos y recuperación', async t => {
       await query("set role service_role; "+event('sc1'));
       const apply = "select aprobar_venta_pago('sc1')->>'primera'";
       assert.deepEqual(await race(apply,apply),['true','false']);
+    });
+    await t.test('SC1 una sola factura incluso entre pedidos distintos y después de un rechazo',async()=>{
+      await query("insert into ventas_realizadas(id,referencia_pedido,monto_total) values(8001,'u1',7500),(8002,'u2',7500)");
+      const row = await query("select to_jsonb(v)-array['referencia_pedido','stock_descontado','referencia_wompi'] from ventas_realizadas v where id=8001");
+      const open = (id,n) => "select iniciar_intento_pago_verificado('u"+n+"','pilot','davipay-smart','demo','live','HOSTED',7500,'"+row.replace('8001',String(id))+"')";
+      const [,other] = await race(open(8001,1),open(8002,2));
+      assert.match(other.message,/duplicate key/);
+      await query("set role service_role; select registrar_evento_pago('pilot',1,'DECLINED','tx-pilot',null,null)");
+      await assert.rejects(query('set role service_role; '+open(8002,2)),/duplicate key/);
     });
     const worker = join(root, 'card.cjs');
     await build({ entryPoints:['tests/payments/postgres-card-worker.mjs'], platform:'node',

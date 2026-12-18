@@ -1,7 +1,8 @@
+// SC1. Cerrar la tienda durante la compra restringida incluso si Supabase pierde la pausa.
 // SC1. Reutilizar la sesión SSR del panel para la prueba. No compartir respuestas de admin.
 // SC1. Reservar el checkout y el alta de pedido al proveedor activo. El modo alojado bloquea las rutas Wompi.
 // Fase 14.8. Consultar el selector privado antes del checkout. La simulación nunca abre Wompi ni consulta mantenimiento remoto.
-import { smartPreviewEnabled } from '@/modules/payments/server/smart-config';
+import { liveRestricted, smartPreviewEnabled } from '@/modules/payments/server/smart-config';
 import { checkoutProvider, guardWompi } from '@/modules/payments/server/checkout-provider';
 /**
  * Next.js 16: convención `proxy.ts` (sustituye `middleware.ts` deprecado).
@@ -32,7 +33,7 @@ export async function proxy(request: NextRequest) {
     if (!isMaintenancePublicPage(pathname)) return NextResponse.next();
     try {
       // Leer sin caché para que activar la pausa bloquee la siguiente navegación.
-      if (!(await getMaintenanceState(true)).enabled) return NextResponse.next();
+      if (!(await getMaintenanceState(true)).enabled) return liveRestricted() ? maintenanceRedirect(request) : NextResponse.next();
     } catch {
       // La página de ayuda sigue disponible aun si la configuración no responde.
       return maintenanceRedirect(request);

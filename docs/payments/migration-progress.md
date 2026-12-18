@@ -1,9 +1,11 @@
-<!-- SC1. Seguimiento de la cola de DaviPay. Depende de Supabase y PM2. Mantener mantenimiento y test. -->
+<!-- SC1. Compra real de alcance limitado. Depende de Supabase, DaviPay y ambos procesos PM2. No abrir al público. -->
 # Soft Lingerie · DaviPay Smart Checkout
 
-**17 de diciembre de 2026.** Última versión confirmada en Contabo 9c112bf. El propietario aplicó SC1-supabase.sql. Mantenimiento activo y vista de administrador en test. Las pruebas manuales registraron DECLINED, CANCELLED y FAILED sin descuento de inventario. El último aviso automático agotó las consultas sin log completo. Apify sí devolvió el detalle después. Falta validar la aprobación y el procesamiento automático.
+**Última instalación confirmada.** El propietario aplicó SC1 y la [cola](cola-davipay.md), desplegó e4ec848 y comprobó el reprocesamiento de un rechazo PSE en test. La cola lo resolvió en una consulta sin duplicar eventos ni descontar inventario. Las dos transacciones PSE consultadas seguían rechazadas en Apify, aunque el correo del simulador indicaba aprobación. Falta verificar la aprobación real.
 
-**Cola persistente.** [SQL, despliegue y operación](cola-davipay.md). Migración incremental y despliegue pendientes de autorización. DAVIPAY_QUEUE_ENABLED queda apagado por defecto. Pruebas con PostgreSQL temporal y dobles locales. No reprocesar los avisos históricos ni activar live sin autorización. Conservar la rama feature/davipay-smart-checkout.
+**Compra restringida autorizada.** El propietario ejecuta scripts/deploy-davipay-pilot.sh desde un clon limpio en ~/htdocs/soft-lingerie.com.piloto con el hash de la entrega. No ejecutar deploy.sh ni repetir el SQL. Mantener el administrador autenticado y la tienda en mantenimiento. La factura fija definida en smart-config.ts usa la unicidad de referencia_intento para reservar una sola sesión por $7.500 COP con envío. No cambiar la factura ni borrar el historial. El plazo de 30 minutos limita la creación, no cancela una sesión externa. La elección de PSE y la autorización final corresponden al comprador. Usar una compra legítima. No usar BANKA ni credenciales ficticias.
+
+**Después.** Conservar la cola y el modo live restringido para recibir confirmaciones tardías. El lector también atiende la cola test. Verificar en Apify, Supabase y el panel el mismo pago, importe, ambiente, inventario y notificación. No volver a pagar si el resultado es incierto. La apertura pública y un segundo intento requieren nueva autorización. El despliegue revierte si falla el arranque. No restaurar la versión anterior después de reservar un pago real.
 
 ## SC1 · Checkout alojado
 

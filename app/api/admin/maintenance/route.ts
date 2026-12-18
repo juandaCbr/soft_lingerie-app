@@ -1,3 +1,5 @@
+// SC1. Impedir la apertura del panel al público durante la compra restringida de DaviPay.
+import { liveRestricted } from '@/modules/payments/server/smart-config';
 import { NextResponse } from 'next/server';
 import { assertAdminSession, getServiceClient } from '@/app/lib/admin-auth';
 import { clearMaintenanceCache, getMaintenanceState } from '@/app/lib/maintenance';
@@ -21,6 +23,7 @@ export async function PATCH(request: Request) {
   try { body = await request.json(); }
   catch { return NextResponse.json({ error: 'Solicitud inválida' }, { status: 400, headers }); }
   if (typeof body?.enabled !== 'boolean') return NextResponse.json({ error: 'El estado debe ser verdadero o falso' }, { status: 400, headers });
+  if (!body.enabled && liveRestricted()) return NextResponse.json({error:'Apertura bloqueada durante la compra real restringida.'},{status:409,headers});
   const db = getServiceClient();
   if (!db) return NextResponse.json({ error: 'Configuración del servidor incompleta' }, { status: 503, headers });
   const { data, error } = await db.from('configuracion_sitio')

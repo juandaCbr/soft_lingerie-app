@@ -1,3 +1,4 @@
+// SC1. Simular el único intento real con datos ficticios y sin tráfico hacia la pasarela.
 // SC1. Verificar recepción y procesamiento diferido con dobles de Supabase, Apify y notificaciones.
 // SC1. Aislar el transporte HTTPS de detalle de Apify para que el arnés nunca contacte al proveedor.
 // SC1. Reproducir respuestas de prueba de DaviPay con datos sintéticos. Nunca emitir pagos reales.
@@ -659,7 +660,7 @@ test('SC1 aprobación textual de prueba nunca acredita venta y las contradiccion
   }
 });
 test('SC1 el pedido usa referencia neutral y el servidor decide importe y factura sin Wompi',async()=>{
-  const h=smartHarness();
+  const h=smartHarness({},{DAVIPAY_PAYMENT_MODE:'test'});
   const saved=await h.load('app/api/checkout/order/route.ts').POST(request({formData:form,lines:[line]}));
   assert.equal(saved.status,200);
   assert.ok(h.state.writes[0].value.referencia_pedido);
@@ -668,7 +669,7 @@ test('SC1 el pedido usa referencia neutral y el servidor decide importe y factur
   assert.equal((await session(request({reference:ref}))).status,403);
   assert.equal(h.state.calls.length,0);
   const response=await session(request({reference:ref,amount:1,invoice:'fake'},{cookie:proof()}));
-  assert.deepEqual(await response.json(),{sessionId:'session-test',test:false});
+  assert.deepEqual(await response.json(),{sessionId:'session-test',test:true});
   const data=JSON.parse(h.state.calls[1].opts.body);
   assert.equal(data.amount,41000);
   assert.equal(data.invoice,h.state.rpcs[0].args.p_intento);
@@ -677,12 +678,55 @@ test('SC1 el pedido usa referencia neutral y el servidor decide importe y factur
   assert.equal((await h.load('app/api/pagos/route.ts').POST(request({}))).status,403);
 });
 test('SC1 reserva denegada bloquea la salida y configuración parcial falla cerrada',async()=>{
-  const h=smartHarness();
+  const h=smartHarness({},{DAVIPAY_PAYMENT_MODE:'test'});
   h.state.smartRpc=()=>({error:true});
   assert.equal((await h.load('app/api/davipay/session/route.ts').POST(request({reference:ref},{cookie:proof()}))).status,409);
   assert.equal(h.state.calls.length,0);
   const missing=smartHarness({},{DAVIPAY_P_KEY:''});
   assert.equal(missing.load('modules/payments/server/checkout-provider.ts').checkoutProvider(request({})),'blocked');
+});
+test('SC1 compra real acotada por perfil, pausa, confirmación, importe, plazo y factura irrepetible',async()=>{
+  const origin='https://soft-lingerie.com';
+  const h=smartHarness({},{NEXT_PUBLIC_SITE_URL:origin,DAVIPAY_QUEUE_ENABLED:'true',
+    DAVIPAY_ADMIN_PREVIEW:'true',DAVIPAY_PILOT_UNTIL:String(Date.now()+600000)});
+  h.state.perfiles={es_admin:true};
+  h.state.configuracion_sitio={mantenimiento:true};
+  const session=h.load('app/api/davipay/session/route.ts').POST;
+  const orderRoute=h.load('app/api/checkout/order/route.ts').POST;
+  const send=(id,confirmed=true)=>{
+    const req=request({reference:id,pilotConfirmed:confirmed},{
+      origin,cookie:'soft_checkout_'+id+'='+sessions.issueSession(id,h.state.ventas_realizadas)});
+    // Simular dos clientes detrás de IP distintas para aislar la unicidad del límite por IP.
+    if (id!==ref) req.headers.set('x-real-ip','203.0.113.9');
+    return session(req);
+  };
+  assert.equal((await orderRoute(request({formData:form,lines:[line]},{origin}))).status,409);
+  assert.equal((await send(ref)).status,403);
+  assert.equal(h.state.writes.length,0);
+  h.state.productos=[{...product,precio:1500}];
+  h.state.ventas_realizadas={...order,monto_total:7500,detalle_compra:[{...line,precio:1500}]};
+  h.state.perfiles.es_admin=false;
+  assert.equal((await send(ref)).status,503);
+  h.state.perfiles.es_admin=true;
+  h.state.configuracion_sitio.mantenimiento=false;
+  assert.equal((await send(ref)).status,403);
+  h.state.configuracion_sitio.mantenimiento=true;
+  assert.equal((await send(ref,false)).status,403);
+  assert.equal(h.state.calls.length,0);
+  const reserved=new Set();
+  h.state.smartRpc=(_,args)=>{
+    if(reserved.has(args.p_intento)) return {error:true};
+    reserved.add(args.p_intento);
+    return {data:1};
+  };
+  const responses=await Promise.all([send(ref),send(ref+'2')]);
+  assert.deepEqual(responses.map(r=>r.status).sort(),[200,409]);
+  const outgoing=h.state.calls.filter(c=>c.url.endsWith('/session/create'));
+  assert.equal(outgoing.length,1);
+  const payload=JSON.parse(outgoing[0].opts.body);
+  assert.equal(payload.amount,7500);
+  assert.equal(payload.uniqueTransactionPerBill,true);
+  assert.equal(payload.invoice,h.load('modules/payments/server/smart-config.ts').pilotInvoice);
 });
 test('SC1 firma inválida o evidencia distinta no aprueba ni descuenta',async()=>{
   const h=smartHarness();

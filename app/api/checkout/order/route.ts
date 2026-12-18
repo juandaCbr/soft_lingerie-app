@@ -1,3 +1,5 @@
+// SC1. Limitar la compra real al importe cotizado en servidor, incluido el envío.
+import { liveRestricted, pilotAmount } from '@/modules/payments/server/smart-config';
 // SC1. Compartir cotización y sesión. Smart usa referencia_pedido y exige la migración previa.
 // Fase 14.8. Bloquear el flujo Wompi antes de consultar Supabase si el selector privado indica simulación o error.
 import { checkoutProvider, guardWompi } from '@/modules/payments/server/checkout-provider';
@@ -94,6 +96,9 @@ export async function POST(req: Request) {
     const quote = await quoteOrder(db, lines, form.ciudad);
     if (!quote) return NextResponse.json({ error: 'Revisa los precios y las existencias del carrito.' }, { status: 409 });
     const { amount: { pesos: total }, detalle } = quote;
+    if (liveRestricted() && total!==pilotAmount) {
+      return NextResponse.json({error:'La compra real autorizada requiere exactamente $7.500 COP con envío.'},{status:409});
+    }
     const pedido = {
       nombre_cliente: normalizeNombreCliente(form.nombre), email_cliente: form.email.trim().toLowerCase(),
       telefono_cliente: form.telefono, documento_cliente: form.documento_cliente,
@@ -111,7 +116,7 @@ export async function POST(req: Request) {
 // LEGACY-WOMPI | FASE 03 | FIN
     const { data, error: saveError } = await query.select(sessionFields).single();
     if (saveError || !data) throw saveError || new Error('Pedido no disponible');
-    const response = NextResponse.json({ id: data.id, reference: ref, total });
+    const response = NextResponse.json({ id: data.id, reference: ref, total, pilot:liveRestricted() });
     response.cookies.set(`soft_checkout_${ref}`, issueSession(ref, data), {
       httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: sessionSeconds, path: '/api',
     });

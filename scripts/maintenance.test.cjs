@@ -1,3 +1,4 @@
+// SC1. Probar el plazo del piloto y el bloqueo de visitantes sin llamadas externas.
 // SC1. Probar la pausa con sesiones y credenciales ficticias. Sin tráfico a Supabase ni a DaviPay.
 // Fase 14.8. Simular configuración local de pagos y verificar el proxy sin tráfico externo.
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -71,7 +72,9 @@ function pageRequest(pathname, session = false) {
   return { nextUrl, url: nextUrl.href, headers: new Headers(), cookies: { getAll: () => session ? [{ name: 'sb-project-auth-token', value: 'session' }] : [], set() {} } };
 }
 
-test('SC1 solo el admin en test con permiso explícito puede navegar y comprar durante la pausa', async () => {
+test('SC1 exigir admin y configuración de prueba o autorización real temporal durante la pausa', async () => {
+  const live={NODE_ENV:'production',NEXT_PUBLIC_SITE_URL:'https://soft-lingerie.com',
+    DAVIPAY_QUEUE_ENABLED:'true',DAVIPAY_PAYMENT_MODE:'live',DAVIPAY_PILOT_UNTIL:String(Date.now()+60000)};
   const env = { NODE_ENV:'production', PAYMENT_PROVIDER:'davipay-smart', DAVIPAY_ADMIN_PREVIEW:'true',
     DAVIPAY_PAYMENT_MODE:'test', DAVIPAY_CUSTOMER_ID:'123', DAVIPAY_P_KEY:'demo',
     DAVIPAY_PRIVATE_KEY:'demo', DAVIPAY_PUBLIC_KEY:'demo', CHECKOUT_SESSION_SECRET:'a'.repeat(32) };
@@ -79,6 +82,9 @@ test('SC1 solo el admin en test con permiso explícito puede navegar y comprar d
     [true, {}, true], [false, {}, false], [null, {}, false],
     [true, { DAVIPAY_ADMIN_PREVIEW:undefined }, false],
     [true, { DAVIPAY_PAYMENT_MODE:'live' }, false],
+    [true, live, true], [false,live,false], [null,live,false],
+    [true, {...live,DAVIPAY_PILOT_UNTIL:'1'}, false],
+    [true, {...live,DAVIPAY_QUEUE_ENABLED:'false'}, false],
     [true, { DAVIPAY_PRIVATE_KEY:'' }, false],
     [true, { PAYMENT_PROVIDER:'blocked' }, false],
   ]) {

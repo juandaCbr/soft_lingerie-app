@@ -1,3 +1,4 @@
+// SC1. Reservar una única factura real con la RPC atómica de Supabase antes de contactar a Apify.
 // SC1. Confirmar recepción solo tras encolar en Supabase. Reutilizar la conciliación desde el proceso PM2.
 // SC1. Resolver carreras de versión entre webhook y retorno con Supabase. Registrar solo causas técnicas en PM2.
 // SC1. Webhook por detalle Apify y retorno por consulta pública. Ambos pasan por el mismo historial idempotente.
@@ -17,7 +18,7 @@ import { quoteOrder } from '../../checkout/server/quote';
 import { evaluateObservation } from '../core/observation';
 import { cop } from '../core/money';
 import { openSession, lookupSignedDetail, lookupSmart, signedNotice, validPayco } from '../adapters/davipay/smart';
-import { smartConfig, type SmartConfig } from './smart-config';
+import { pilotInvoice, pilotAmount, pilotOpen, smartConfig, type SmartConfig } from './smart-config';
 import { reportVerification, VerificationError } from '../adapters/davipay/verification-error';
 import type { PaymentObservation } from '../core/attempt';
 
@@ -87,7 +88,9 @@ export async function smartRequest(req:Request,start:boolean) {
       const maintenance = await maintenancePurchaseGuard();
       if (maintenance) return maintenance;
     }
-    const {reference,refPayco} = await req.json();
+    const {reference,refPayco,pilotConfirmed} = await req.json();
+    // Las pestañas antiguas de simulación no pueden reservar por accidente una sesión real.
+    if (start && !config.test && pilotConfirmed!==true) return json({error:'Confirma la compra real desde el carrito.'},403);
     const verify = validPaymentReference(reference) && readSession(req,reference);
     if (!verify) return json({error:'Sesión vencida.'},403);
     const db = dbClient();
@@ -116,7 +119,7 @@ export async function smartRequest(req:Request,start:boolean) {
           !validPayco(last.id_externo)) return pending();
       if (last.estado==='APPROVED' && config.test) return json({ok:false,status:'APPROVED',test:true});
       if (last.estado==='DECLINED' || last.estado==='FAILED' || last.estado==='CANCELLED') {
-        return json({ok:false,status:last.estado,test:config.test,retry:true,total:Number(last.monto_cop)});
+        return json({ok:false,status:last.estado,test:config.test,retry:config.test,total:Number(last.monto_cop)});
       }
       return pending();
     }
@@ -124,11 +127,16 @@ export async function smartRequest(req:Request,start:boolean) {
     const lines = row.detalle_compra.filter((l:{es_envio?:boolean})=>!l.es_envio);
     const quote = await quoteOrder(db,lines,row.ciudad);
     if (!quote || quote.amount.pesos!==Number(row.monto_total)) return json({error:'Verifica el precio y el stock.'},409);
-    const invoice = 'SC-'+randomUUID().replaceAll('-','');
+    if (!config.test && (!pilotOpen() || quote.amount.pesos!==pilotAmount)) {
+      return json({error:'La autorización de $7.500 COP no está vigente.'},403);
+    }
+    const invoice = config.test ? 'SC-'+randomUUID().replaceAll('-','') : pilotInvoice;
     const reserved = await db.rpc('iniciar_intento_pago_verificado',{p_pedido:reference,p_intento:invoice,
       p_proveedor:provider,p_comercio:config.merchantId,p_ambiente:config.environment,p_metodo:'HOSTED',
       p_monto:quote.amount.pesos,p_version_pedido:row});
     if (reserved.error || !reserved.data) return json({error:'No se pudo reservar otro intento. Consulta tu pedido antes de pagar.'},409);
+    // Incluso si expira el plazo durante la reserva, conservarla para no repetir un cobro incierto.
+    if (!config.test && !pilotOpen()) return json({error:'Autorización vencida. No repitas el pago.'},403);
     return json(await openSession(config,invoice,reference,quote.amount.pesos));
   } catch {
     return start?json({error:'No se pudo abrir DaviPay. Verifica tu pedido antes de reintentar.'},503):pending();
@@ -153,9 +161,13 @@ export async function smartNotice(req:Request) {
     const notice = signedNotice(config,new URLSearchParams(raw));
     if (!notice) return json({ok:false},401);
     if (process.env.DAVIPAY_QUEUE_ENABLED==='true') {
+      // Una confirmación tardía de pruebas conserva su ambiente. La RPC exige coincidencia
+      // con la factura, el comercio y el importe ya registrados antes de encolar.
+      const environment = !config.test && process.env.DAVIPAY_PILOT_UNTIL && notice.invoice!==pilotInvoice
+        ? 'test' : config.environment;
       const {data,error} = await dbClient().rpc('encolar_davipay',{
         p_factura:notice.invoice,p_ref:notice.paymentRef,p_tx:notice.tx,p_monto:notice.amount,
-        p_comercio:config.merchantId,p_ambiente:config.environment
+        p_comercio:config.merchantId,p_ambiente:environment
       });
       if (error || data!==true) throw new VerificationError('queue');
       return json({ok:true});

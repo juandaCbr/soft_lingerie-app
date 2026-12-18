@@ -1,3 +1,4 @@
+// SC1. Exigir confirmación para la sesión real y evitar reabrirla. El servidor impone el límite global.
 // SC1. Extraer solo la referencia del SDK. Un reintento reutiliza el pedido firmado, nunca la sesión anterior.
 // SC1. Botón del checkout alojado. Usa el SDK v2 oficial y la sesión privada del pedido.
 // Nunca recibe tarjetas ni toma la respuesta del navegador como aprobación.
@@ -27,17 +28,19 @@ type SDK = { checkout:{configure(options:Session & {type:'onpage'}):{
   open():void;
 }}};
 
-export function SmartCheckout({reference,total,city,edit}:{reference:string;total:number;city:string;edit?:()=>void}) {
+export function SmartCheckout({reference,total,city,edit,pilot=false}:{pilot?:boolean;reference:string;total:number;city:string;edit?:()=>void}) {
   const router = useRouter();
   const active = useRef(false);
   const session = useRef<Session|null>(null);
   const [ready,setReady] = useState(false);
+  const [consumed,setConsumed] = useState(false);
   const [busy,setBusy] = useState(false);
   const [message,setMessage] = useState('');
   const [started,setStarted] = useState(false);
   const destination = '/gracias?smart=1&ref='+encodeURIComponent(reference)+'&city='+encodeURIComponent(city);
   async function pay() {
-    if (active.current) return;
+    if (active.current || consumed || (pilot && session.current)) return;
+    if (pilot && !window.confirm('Compra real en Soft Lingerie por $7.500 COP con envío. Se permite una sola sesión. ¿Abrir DaviPay para pagar por PSE?')) return;
     active.current=true;
     setBusy(true);
     setStarted(true);
@@ -48,13 +51,15 @@ export function SmartCheckout({reference,total,city,edit}:{reference:string;tota
       if (!sdk?.checkout?.configure) throw Error();
       if (!session.current) {
         const response = await fetch('/api/davipay/session',{method:'POST',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({reference}),signal:AbortSignal.timeout(30000)});
+          body:JSON.stringify(pilot ? {reference,pilotConfirmed:true} : {reference}),signal:AbortSignal.timeout(30000)});
         const body = await response.json();
         if (body.maintenance) {router.replace('/mantenimiento');return;}
         if (!response.ok || !body.sessionId || typeof body.test!=='boolean') {
           setMessage(body.error || 'No se pudo preparar el pago. Consulta tu pedido.');
           close();return;
         }
+        if (body.test===pilot) throw Error();
+        if (pilot) setConsumed(true);
         session.current={sessionId:body.sessionId,test:body.test};
       }
       const checkout = sdk.checkout.configure({...session.current,type:'onpage'});
@@ -78,9 +83,10 @@ export function SmartCheckout({reference,total,city,edit}:{reference:string;tota
     <Script src="https://checkout.epayco.co/checkout-v2.js" strategy="afterInteractive"
       onReady={()=>setReady(true)} onError={()=>setMessage('No se pudo cargar DaviPay. Recarga la página.')}/>
     <h2 className="text-2xl font-bold">Paga con DaviPay</h2>
-    <p>Elige tu medio de pago en la ventana segura de DaviPay.</p>
-    <button disabled={!ready||busy} onClick={pay} className="w-full rounded-full bg-ink p-4 font-bold text-white disabled:opacity-50">
-      {busy?'Abriendo DaviPay…':'Pagar $'+total.toLocaleString('es-CO')+' COP'}</button>
+    {pilot ? <p role="alert" className="font-semibold">Pago real por $7.500 COP con envío. Elige PSE. Si cierras la ventana, verifica el pedido antes de continuar.</p> :
+      <p>Elige tu medio de pago en la ventana segura de DaviPay.</p>}
+    <button disabled={!ready||busy||consumed} onClick={pay} className="w-full rounded-full bg-ink p-4 font-bold text-white disabled:opacity-50">
+      {consumed?'Sesión real reservada':busy?'Abriendo DaviPay…':'Pagar $'+total.toLocaleString('es-CO')+' COP'}</button>
     {message && <p role="alert">{message}</p>}
     {started ? <a href={destination} className="block underline">Verificar mi pago</a> :
       edit && <button onClick={edit} className="underline">Editar envío</button>}

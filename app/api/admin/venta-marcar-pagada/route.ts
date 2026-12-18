@@ -1,3 +1,4 @@
+// L2. Confirmar pagos manuales en Supabase sin reescribir identificadores ni saltar el control de intentos.
 // Fase 3. Permite la gestión manual histórica y separa los pedidos del motor con intentos.
 import { createClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
@@ -49,7 +50,7 @@ async function assertAdminSession(): Promise<{ ok: true } | { ok: false; status:
 }
 
 /**
- * Marca un pedido PENDIENTE como APROBADO y descuenta stock (tras validar pago en Wompi u otro canal).
+ * Marca un pedido PENDIENTE como APROBADO y descuenta stock (tras validar un pago externo).
  */
 export async function POST(request: Request) {
   const session = await assertAdminSession();
@@ -98,16 +99,18 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "No se pudo descartar un pago registrado. Revisa el historial." }, { status: 409 });
       }
     }
-    const refActual = String(venta.referencia_wompi ?? "").trim();
-    const sufijoAdmin = " [pago confirmado admin]";
-    const updateRow: { estado_pago: string; referencia_wompi?: string } = { estado_pago: "APROBADO" };
-    if (refActual && !refActual.includes("[pago confirmado admin]")) {
-      updateRow.referencia_wompi = refActual + sufijoAdmin;
-    }
+// LEGACY-WOMPI | L2 | INICIO · Conservar las referencias históricas tal como se registraron.
+//     const refActual = String(venta.referencia_wompi ?? "").trim();
+//     const sufijoAdmin = " [pago confirmado admin]";
+//     const updateRow: { estado_pago: string; referencia_wompi?: string } = { estado_pago: "APROBADO" };
+//     if (refActual && !refActual.includes("[pago confirmado admin]")) {
+//       updateRow.referencia_wompi = refActual + sufijoAdmin;
+//     }
+// LEGACY-WOMPI | L2 | FIN
 
     const { data: actualizados, error: updErr } = await admin
       .from("ventas_realizadas")
-      .update(updateRow)
+      .update({ estado_pago: "APROBADO" })
       .eq("id", ventaId)
       .eq("estado_pago", "PENDIENTE")
       .select("id");

@@ -1,9 +1,11 @@
+// L2. Usar ambas referencias de Supabase en todas las búsquedas sin alterar el historial.
 // SC1. Consultar correos con igualdad y sin comodines. No registrar direcciones del comprador.
 // SC1. Proyectar solo datos de seguimiento. Conservar búsquedas históricas sin interpolar filtros del cliente.
 // SC1. Permitir rastreo exacto por referencia del motor cuando viene del checkout alojado. Mantener consultas históricas.
 "use client";
 
 import { useState, useEffect, Suspense, useCallback } from 'react';
+import { camposRastreo, referenciaPedido } from '@/app/lib/referencia-pedido';
 import { supabase } from '@/app/lib/supabase';
 import { Search, Package, Truck, CheckCircle2, ArrowRight, Loader2, MapPin, Bike, Copy, Mail, MessageCircle } from 'lucide-react';
 import Link from 'next/link';
@@ -26,7 +28,7 @@ function RastreoContent() {
 // LEGACY-WOMPI | SC1 | INICIO · Tipar el pedido con ambas referencias.
 //   const [pedido, setPedido] = useState<any>(null);
 // LEGACY-WOMPI | SC1 | FIN
-  type Pedido = {id:string|number; referencia_pedido?:string; referencia_wompi?:string; ciudad:string;
+  type Pedido = {id:string|number; referencia_pedido?:string|null; referencia_wompi?:string|null; ciudad:string;
     estado_pago:string; estado_logistico:string; empresa_envio:string; numero_guia:string;
     detalle_compra?: {nombre:string;quantity:number;es_envio?:boolean;talla?:{nombre:string}}[]};
   const [pedido, setPedido] = useState<Pedido|null>(null);
@@ -49,17 +51,18 @@ function RastreoContent() {
     }
 
     const realizarBusqueda = async (t: string) => {
-      // Intentamos buscar por Referencia (LIKE), Guía (EQ) o Email (EQ)
-      // Usamos .or() para que sea una sola consulta eficiente
+// LEGACY-WOMPI | L2 | INICIO · Incluir la referencia actual al consultar por guía o correo.
+//         .select('id,referencia_wompi,ciudad,estado_pago,estado_logistico,empresa_envio,numero_guia,detalle_compra')
+// LEGACY-WOMPI | L2 | FIN
       if (/^SOFT-\d{13}-[a-zA-Z0-9-]{1,64}$/.test(t)) {
         const result = await supabase.from('ventas_realizadas')
-          .select('id,referencia_pedido,ciudad,estado_pago,estado_logistico,empresa_envio,numero_guia,detalle_compra')
+          .select(camposRastreo)
           .eq('referencia_pedido',t);
-        if (result.data?.length) return result;
+        if (result.error || result.data?.length) return result;
       }
       const { data, error: dbError } = await supabase
         .from('ventas_realizadas')
-        .select('id,referencia_wompi,ciudad,estado_pago,estado_logistico,empresa_envio,numero_guia,detalle_compra')
+        .select(camposRastreo)
         .or(t.includes('@') ? `email_cliente.eq.${t.toLowerCase()}` :
           `referencia_wompi.ilike.%${t.replaceAll('_','\\_')}%,numero_guia.eq.${t}`)
         .order('fecha', { ascending: false });
@@ -72,7 +75,6 @@ function RastreoContent() {
 
       // Reintento automático de 2 segundos si venimos de un pago inmediato y no hay resultados
       if ((!data || data.length === 0) && searchParams.get('ref') === termino) {
-        console.log("Pedido no encontrado tras el pago. Reintentando en 2.5 segundos...");
         await new Promise(r => setTimeout(r, 2500));
         const retry = await realizarBusqueda(queryTerm);
         data = retry.data;
@@ -186,7 +188,7 @@ function RastreoContent() {
               </div>
               <div className="text-left md:text-right">
                 <span className="text-sm font-semibold text-brand-dark">Referencia</span>
-                <p className="mt-1 text-sm font-medium tabular-nums text-ink/65">{pedido.referencia_pedido || pedido.referencia_wompi?.split(' ')[0] || '---'}</p>
+                <p className="mt-1 text-sm font-medium tabular-nums text-ink/65">{referenciaPedido(pedido) || '---'}</p>
               </div>
             </div>
 

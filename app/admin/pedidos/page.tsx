@@ -1,3 +1,4 @@
+// L2. Mostrar la referencia común de cada venta de Supabase y distinguir los cobros manuales.
 // Fase 12. Panel de ventas React y Supabase. Consulta opcional de historial con autorización en servidor.
 "use client";
 
@@ -5,13 +6,13 @@ import { useEffect, useState, useMemo, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/app/lib/supabase';
+import { referenciaPedido } from '@/app/lib/referencia-pedido';
 import { obtenerVentasAdmin } from '@/app/lib/admin';
 import toast from 'react-hot-toast';
 import {
   Truck,
   Package,
   MapPin,
-  ExternalLink,
   ArrowLeft,
   Filter,
   ArrowDownUp,
@@ -343,6 +344,7 @@ function AdminPedidosContent() {
           ) : (
             ventasPagina.map((venta) => {
               const esValledupar = esCiudadEnvioLocal(venta.ciudad ?? '');
+              const referencia = referenciaPedido(venta);
               return (
                 <div key={venta.id} className="bg-white rounded-[2.5rem] border border-[#4a1d44]/10 overflow-hidden hover:shadow-2xl transition-all duration-500">
                   <div className="p-6 md:p-8 lg:p-10 flex flex-col lg:flex-row gap-6 lg:gap-8">
@@ -473,7 +475,10 @@ function AdminPedidosContent() {
                               <CircleDollarSign size={16} /> Marcar como pagado
                             </button>
                             <p className="text-[12px] text-center opacity-50 font-medium leading-relaxed px-1">
-                              Tras comprobar el cobro en Wompi: pasa a pagado y descuenta stock como una venta aprobada.
+{/* // LEGACY-WOMPI | L2 | INICIO · Explicar cuándo corresponde la confirmación manual.
+// Tras comprobar el cobro en Wompi: pasa a pagado y descuenta stock como una venta aprobada.
+// LEGACY-WOMPI | L2 | FIN */}
+                              Los pagos de DaviPay se confirman automáticamente. Usa esta opción solo si recibiste el pago por otro medio.
                             </p>
                             <button
                               type="button"
@@ -507,7 +512,14 @@ function AdminPedidosContent() {
                             )}
                           </>
                         )}
-                        <a href="https://comercios.wompi.co/" target="_blank" className="w-full bg-gray-50 text-[#4a1d44]/40 py-3 rounded-2xl font-bold text-[12px] uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-white hover:text-[#4a1d44] border border-transparent hover:border-[#4a1d44]/10 transition-all">Auditar en Wompi <ExternalLink size={12} /></a>
+{/* // LEGACY-WOMPI | L2 | INICIO · Mostrar la referencia sin dirigir a otra pasarela.
+// <a href="https://comercios.wompi.co/" target="_blank" className="w-full bg-gray-50 text-[#4a1d44]/40 py-3 rounded-2xl font-bold text-[12px] uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-white hover:text-[#4a1d44] border border-transparent hover:border-[#4a1d44]/10 transition-all">Auditar en Wompi <ExternalLink size={12} /></a>
+// LEGACY-WOMPI | L2 | FIN */}
+                        {referencia && (
+                          <p className="break-all text-center text-xs text-ink/70">
+                            Referencia del pedido <span className="block font-mono select-all">{referencia}</span>
+                          </p>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -565,7 +577,10 @@ function AdminPedidosContent() {
               </div>
               <h2 className="text-2xl font-black font-display">¿Marcar como pagado?</h2>
               <p className="text-sm opacity-60 mt-3 px-2 text-balance">
-                Confirma solo si ya verificaste el pago en Wompi (o transferencia). El pedido pasará a <strong>pagado</strong> y se <strong>descontará stock</strong> como en una venta aprobada automáticamente.
+{/* // LEGACY-WOMPI | L2 | INICIO · Mantener la advertencia de inventario.
+// Confirma solo si ya verificaste el pago en Wompi (o transferencia). El pedido pasará a <strong>pagado</strong> y se <strong>descontará stock</strong> como en una venta aprobada automáticamente.
+// LEGACY-WOMPI | L2 | FIN */}
+                Verifica que recibiste el dinero por fuera de DaviPay. Al confirmar, el pedido quedará <strong>pagado</strong> y se <strong>descontará el inventario</strong>.
               </p>
               <p className="text-xs font-bold text-[#4a1d44] mt-4">{normalizeNombreCliente(pedidoAMarcarPagado.nombre_cliente ?? '')}</p>
               <p className="text-[12px] opacity-40 mt-1">${Number(pedidoAMarcarPagado.monto_total).toLocaleString("es-CO")}</p>

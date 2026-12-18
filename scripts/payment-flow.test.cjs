@@ -1,3 +1,4 @@
+// L2. Probar referencias históricas y confirmación administrativa sin conectar a Supabase.
 // L2. Verificar los controles de pedido con Smart Checkout simulado sin contactar a proveedores.
 // SC1. Comprobar los canales de aviso con respuestas simuladas sin enviar mensajes.
 // SC1. Validar ventas públicas, avisos tardíos y texto histórico sin tráfico externo.
@@ -664,5 +665,28 @@ test('SC1 una aprobación de prueba o un aviso con estado manipulado no afecta l
     f.state.transacciones_pago.ambiente=f.load('modules/payments/server/smart-config.ts').smartConfig().environment;
     assert.equal((await f.load('app/api/davipay/confirmation/route.ts').POST(noticeSC())).status,200);
     assert.deepEqual(f.state.rpcs.map(r=>r.name),['registrar_evento_pago']);
+  }
+});
+
+test('L3 panel y rastreo prefieren el pedido actual y conservan referencias históricas',()=>{
+  const {referenciaPedido,camposRastreo}=harness().load('app/lib/referencia-pedido.ts');
+  const fields=camposRastreo.split(',');
+  assert.ok(fields.includes('referencia_pedido') && fields.includes('referencia_wompi'));
+  assert.ok(!fields.includes('email_cliente') && !fields.includes('telefono_cliente'));
+  assert.equal(referenciaPedido({referencia_pedido:ref,referencia_wompi:'ANTERIOR'}),ref);
+  assert.equal(referenciaPedido({referencia_wompi:'HIST-123 (ID: 456) [pago confirmado admin]'}),'HIST-123');
+  assert.equal(referenciaPedido({referencia_pedido:null,referencia_wompi:null}),'');
+});
+
+test('L3 la aprobación manual respeta ambas referencias y bloquea pedidos con intentos',async()=>{
+  for (const [reference,attempts,expected] of [[null,[],200],[ref,[],200],[ref,[{id:1}],409],[ref,null,409]]) {
+    const h=harness({perfiles:{es_admin:true},transacciones_pago:attempts,
+      ventas_realizadas:{id:'123',estado_pago:'PENDIENTE',stock_descontado:false,
+        referencia_pedido:reference,referencia_wompi:reference?null:'HIST-123'}});
+    const response=await h.load('app/api/admin/venta-marcar-pagada/route.ts').POST(request({ventaId:'123'}));
+    assert.equal(response.status,expected);
+    assert.equal(h.state.writes.length,expected===200?1:0);
+    if(expected===200) assert.equal(JSON.stringify(h.state.writes[0].value),'{"estado_pago":"APROBADO"}');
+    assert.deepEqual(h.state.rpcs.map(x=>x.name),expected===200?['descontar_stock_venta']:[]);
   }
 });

@@ -1,3 +1,4 @@
+// SC1. Comprobar los canales de aviso con respuestas simuladas sin enviar mensajes.
 // SC1. Validar ventas públicas, avisos tardíos y texto histórico sin tráfico externo.
 // SC1. Simular el ambiente numerico de Apify y el envio sin cobros.
 // SC1. Simular el único intento real con datos ficticios y sin tráfico hacia la pasarela.
@@ -535,6 +536,24 @@ test('14.8 solo acepta configuración local explícita y nunca cambia automátic
   }
 });
 
+test('L1 ntfy distingue la revisión y Pushover conserva los títulos y sonidos al fallar ntfy',async()=>{
+  const h=harness({env:{NTFY_TOPIC:'demo',PUSHOVER_USER_KEY:'demo',PUSHOVER_API_TOKEN:'demo'},
+    smartFetch:url=>url==='https://ntfy.sh/demo' ? new Response(null,{status:503}) : Response.json({status:1})});
+  const {enviarNotificacionAdmin}=h.load('app/lib/notificaciones-venta.ts');
+  assert.equal(await enviarNotificacionAdmin('venta'),true);
+  assert.equal(await enviarNotificacionAdmin('alerta',{titulo:'Revisar pago DaviPay'}),true);
+  const calls=h.state.calls;
+  assert.equal(calls.length,4);
+  assert.equal(calls[0].opts.headers.Title,'Nueva venta Soft Lingerie');
+  assert.equal(calls[2].opts.headers.Title,'Revisar pago DaviPay');
+  assert.equal(calls[2].opts.headers.Tags,'warning');
+  for(const [i,title,sound,message] of [[1,'¡NUEVA VENTA SOFT LINGERIE! 💖','cashregister','venta'],
+    [3,'Revisar pago DaviPay','pushover','alerta']]){
+    assert.equal(calls[i].url,'https://api.pushover.net/1/messages.json');
+    const body=JSON.parse(calls[i].opts.body);
+    assert.deepEqual([body.title,body.sound,body.message],[title,sound,message]);
+  }
+});
 const invoiceSC = 'SC-'+'a'.repeat(32);
 const publicEnv={NEXT_PUBLIC_SITE_URL:'https://soft-lingerie.com',DAVIPAY_QUEUE_ENABLED:'true',DAVIPAY_PUBLIC_SALES:'true'};
 test('SC1 venta pública usa el precio del servidor y facturas distintas sin permiso de piloto',async()=>{

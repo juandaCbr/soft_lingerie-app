@@ -1,3 +1,5 @@
+// L1. Conservar la aprobación Wompi y delegar los avisos al módulo común solo en la primera aprobación.
+import { enviarNotificacionAdmin, mensajeVenta } from '@/app/lib/notificaciones-venta';
 // SC1. Compartir con DaviPay el aviso original de venta sin incluir datos bancarios.
 // SC1. Compartir ntfy y Pushover con la cola de Smart Checkout. Distinguir revisión de venta confirmada.
 // Fase 3. Confirma la venta verificada con Wompi y distingue la recuperación de inventario del cobro.
@@ -5,7 +7,9 @@ import crypto from "crypto";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import {
   aplicarDescuentoStockVenta,
-  normalizarDetalleCompra,
+  // LEGACY-WOMPI | L1 | INICIO · El formato se trasladó a notificaciones-venta.
+  // normalizarDetalleCompra,
+  // LEGACY-WOMPI | L1 | FIN
 } from "@/app/lib/ventas-detalle-stock";
 
 /**
@@ -49,97 +53,6 @@ export function validarChecksumEventoWompi(
   concat += String(timestamp ?? "") + eventsSecret;
   const local = crypto.createHash("sha256").update(concat).digest("hex");
   return crypto.timingSafeEqual(Buffer.from(local, 'hex'), Buffer.from(signature.checksum, 'hex'));
-}
-
-export function mensajeVenta(pedido: {detalle_compra:unknown;monto_total:unknown;nombre_cliente:unknown;ciudad:unknown}) {
-  const detalle = normalizarDetalleCompra(pedido.detalle_compra);
-
-  let resumenArticulos = "";
-  for (const line of detalle) {
-    if (line.es_envio) continue;
-    resumenArticulos += `• ${line.nombre} (Talla: ${(line.talla as { nombre?: string } | null)?.nombre || "Única"}) x${line.quantity}\n`;
-  }
-  return `¡Se ha realizado una venta por $${Number(pedido.monto_total as number).toLocaleString("es-CO")}!\n\nCliente: ${pedido.nombre_cliente}\nCiudad: ${pedido.ciudad}\n\nArtículos:\n${resumenArticulos}`;
-}
-
-async function enviarNotificacionPushover(mensaje: string, revision = false) {
-  const userKey = process.env.PUSHOVER_USER_KEY;
-  const apiToken = process.env.PUSHOVER_API_TOKEN;
-
-  if (!userKey || !apiToken) {
-    console.warn("Pushover keys missing, skipping notification");
-    return false;
-  }
-
-  try {
-    const res = await fetch("https://api.pushover.net/1/messages.json", {
-      signal: AbortSignal.timeout(8000),
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        token: apiToken,
-        user: userKey,
-        message: mensaje,
-        title: revision ? "Revisar pago DaviPay" : "¡NUEVA VENTA SOFT LINGERIE! 💖",
-        sound: revision ? "pushover" : "cashregister",
-        priority: 1,
-      }),
-    });
-    const payload = await res.json().catch(() => ({}));
-    if (!res.ok || payload?.status !== 1) {
-      console.error("Pushover rechazó el aviso", res.status);
-      return false;
-    }
-    return true;
-  } catch {
-    console.error("No se pudo enviar el aviso por Pushover");
-    return false;
-  }
-}
-
-async function enviarNotificacionNtfy(mensaje: string, revision = false) {
-  const topic = process.env.NTFY_TOPIC;
-  if (!topic) return false;
-  const server = (process.env.NTFY_SERVER || "https://ntfy.sh").replace(/\/+$/, "");
-  const basicAuthUser = process.env.NTFY_USERNAME;
-  const basicAuthPass = process.env.NTFY_PASSWORD;
-  const token = process.env.NTFY_TOKEN;
-
-  const headers: Record<string, string> = {
-    "Content-Type": "text/plain; charset=utf-8",
-    "Title": revision ? "Revisar pago DaviPay" : "Nueva venta Soft Lingerie",
-    "Priority": "urgent",
-    "Tags": revision ? "warning" : "moneybag,shopping_cart",
-  };
-
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  } else if (basicAuthUser && basicAuthPass) {
-    headers.Authorization = `Basic ${Buffer.from(`${basicAuthUser}:${basicAuthPass}`).toString("base64")}`;
-  }
-
-  try {
-    const res = await fetch(`${server}/${encodeURIComponent(topic)}`, {
-      signal: AbortSignal.timeout(8000),
-      method: "POST",
-      headers,
-      body: mensaje,
-    });
-    if (!res.ok) {
-      console.error("ntfy rechazó el aviso", res.status);
-      return false;
-    }
-    return true;
-  } catch {
-    console.error("No se pudo enviar el aviso por ntfy");
-    return false;
-  }
-}
-
-export async function enviarNotificacionAdmin(mensaje: string, revision = false) {
-  // Preferimos canal gratuito (ntfy) y dejamos Pushover como fallback legado.
-  if (await enviarNotificacionNtfy(mensaje, revision)) return true;
-  return enviarNotificacionPushover(mensaje, revision);
 }
 
 /**

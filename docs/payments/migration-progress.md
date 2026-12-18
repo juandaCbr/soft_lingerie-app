@@ -1,9 +1,11 @@
-<!-- SC1. Despliegue externo desde htdocs con Git, Supabase y PM2. No repetir la apertura. -->
+<!-- L1. Separar avisos de venta en servidor con ntfy y Pushover sin alterar pagos ni producción. -->
 # Soft Lingerie · DaviPay Smart Checkout
+
+**L1 local en refactor/limpieza-wompi.** Smart Checkout, la cola y el flujo histórico usan app/lib/notificaciones-venta.ts. La cola define el título de revisión. Se mantienen el formato de venta y el respaldo de Pushover. Pasaron 75 pruebas de pagos y mantenimiento, TypeScript y ESLint de los módulos modificados. Pendientes de autorización el commit, la publicación y L2.
 
 **Producción confirmada.** El piloto PSE de $7.500 COP quedó aprobado y conciliado en una consulta con versión 2. El propietario confirmó la apertura pública de eb6b408 con mantenimiento desactivado, DaviPay live, inicio, carrito, checkout y lector verificados. Pendiente verificar el aviso de la primera venta pública.
 
-**Git y Contabo.** main incorpora por avance directo los 39 commits hasta eb6b408. La etiqueta v1.0-pre-davipay respalda 6cbd2a2. Conservar ambas ramas de migración. VPS confirmado en main. Sustituir el lanzador por el script completo del commit 9f1d346 antes de actualizar el repositorio en Contabo. Mantener un único deploy.sh en ~/htdocs, fuera de la aplicación. Los despliegues no actualizan ese archivo.
+**Git y Contabo.** main incorpora por avance directo los 39 commits hasta eb6b408. La etiqueta v1.0-pre-davipay respalda 6cbd2a2. Conservar ambas ramas de migración. VPS confirmado en main. El propietario confirmó la instalación del script externo y la actualización a ca2a663. Mantener un único deploy.sh en ~/htdocs, fuera de la aplicación. Los despliegues no actualizan ese archivo.
 
 **Despliegues futuros.** Ejecutar ~/htdocs/deploy.sh como soft-lingerie. El script exige main, compila el clon antes de parar ambos procesos, copia uploads con la tienda detenida y verifica el lector y el sitio sin cambiar mantenimiento. Si falla la activación intenta restaurar la versión anterior. Los directorios privados ~/htdocs/soft-backup-* pueden contener .env e imágenes. Vigilar espacio y revisar antes de eliminar respaldos. No usar el script antiguo, los instaladores de SC1 ni las rutinas del piloto.
 

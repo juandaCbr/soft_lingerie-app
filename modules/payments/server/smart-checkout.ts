@@ -1,3 +1,4 @@
+// SC1. Confirmar recepción solo tras encolar en Supabase. Reutilizar la conciliación desde el proceso PM2.
 // SC1. Resolver carreras de versión entre webhook y retorno con Supabase. Registrar solo causas técnicas en PM2.
 // SC1. Webhook por detalle Apify y retorno por consulta pública. Ambos pasan por el mismo historial idempotente.
 // SC1. Vincular la consulta de DaviPay al pedido autorizado o al aviso firmado. Fallar cerrado sin evidencia.
@@ -20,7 +21,7 @@ import { smartConfig, type SmartConfig } from './smart-config';
 import { reportVerification, VerificationError } from '../adapters/davipay/verification-error';
 import type { PaymentObservation } from '../core/attempt';
 
-const dbClient = () => createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!,process.env.SUPABASE_SERVICE_ROLE_KEY!,
+export const dbClient = () => createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!,process.env.SUPABASE_SERVICE_ROLE_KEY!,
   {auth:{persistSession:false,autoRefreshToken:false}});
 type DB = ReturnType<typeof dbClient>;
 const json = (data:object,status=200) => Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -28,9 +29,9 @@ const provider = 'davipay-smart';
 const pending = () => json({ok:false,status:'PENDING'},202);
 
 // La respuesta firmada identifica la transacción. El estado se lee por un canal independiente.
-async function reconcile(db:DB,config:SmartConfig,lookup:string,order?:string,notice?:NonNullable<ReturnType<typeof signedNotice>>) {
+async function reconcile(db:DB,config:SmartConfig,lookup:string,order?:string,notice?:NonNullable<ReturnType<typeof signedNotice>>,queued=false) {
   if (!order && !notice) throw Error('Falta el pedido o el aviso firmado');
-  const evidence = notice ? await lookupSignedDetail(config,notice.paymentRef) : await lookupSmart(config,lookup);
+  const evidence = notice ? await lookupSignedDetail(config,notice.paymentRef,queued) : await lookupSmart(config,lookup);
   const invoice = evidence.attemptReference;
   if (notice && (notice.invoice!==invoice || notice.tx!==evidence.transactionId || notice.amount!==evidence.amount.pesos)) {
     throw new VerificationError('notice');
@@ -134,6 +135,10 @@ export async function smartRequest(req:Request,start:boolean) {
   }
 }
 
+export function reconcileQueued(db:DB,config:SmartConfig,notice:NonNullable<ReturnType<typeof signedNotice>>) {
+  return reconcile(db,config,notice.paymentRef,undefined,notice,true);
+}
+
 export async function smartNotice(req:Request) {
   const config = smartConfig();
   if (!config) {
@@ -147,6 +152,14 @@ export async function smartNotice(req:Request) {
     if (raw.length>32768) return json({ok:false},413);
     const notice = signedNotice(config,new URLSearchParams(raw));
     if (!notice) return json({ok:false},401);
+    if (process.env.DAVIPAY_QUEUE_ENABLED==='true') {
+      const {data,error} = await dbClient().rpc('encolar_davipay',{
+        p_factura:notice.invoice,p_ref:notice.paymentRef,p_tx:notice.tx,p_monto:notice.amount,
+        p_comercio:config.merchantId,p_ambiente:config.environment
+      });
+      if (error || data!==true) throw new VerificationError('queue');
+      return json({ok:true});
+    }
     await reconcile(dbClient(),config,notice.paymentRef,undefined,notice);
     return json({ok:true});
   } catch (error) {

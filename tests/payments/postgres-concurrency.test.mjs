@@ -1,3 +1,4 @@
+// SC1. Verificar reservas, permisos y calendario de la cola en PostgreSQL temporal. Sin datos externos.
 // SC1. Ensayar también la instalación Supabase UUID en otra base del clúster temporal de psql.
 // SC1. Probar el método alojado en PostgreSQL temporal con identificadores ficticios. Sin red externa.
 // Fase 14.7. Prueba opcional con Edge y SDK temporal. Solo clúster local, esbuild y psql sin red externa.
@@ -367,6 +368,52 @@ test('PostgreSQL temporal: concurrencia, permisos y recuperación', async t => {
       assert.equal(await server(discount),'true');
       assert.equal(await run('select stock,stock_talla from productos,producto_tallas'),'1|1');
       assert.equal(await run(history),before);
+    });
+    await t.test('SC1 cola persistente: duplicados, caída, permisos, plazos y alerta', async () => {
+      const run = sql => query('\\connect smart_uuid\n'+sql);
+      const server = sql => run('set role service_role; '+sql);
+      await run(readFileSync('scripts/sql/2026-12-17-cola-davipay.sql','utf8'));
+      const enqueue = "select encolar_davipay('a','12345','tx-a',7500,'demo','live')";
+      const claim = "select reservar_davipay('demo','live')";
+      const due = () => run('update verificaciones_davipay set proxima=now()');
+      const finish = (j,result) => server("select finalizar_davipay('"+j.id+"','"+j.lease+"','"+result+"',null)");
+      for (const role of ['anon','authenticated']) for (const sql of [enqueue,claim,'select * from verificaciones_davipay']) {
+        await assert.rejects(run('set role '+role+'; '+sql),/permission denied/);
+      }
+      assert.equal(await server(enqueue.replace('7500','7400')),'f');
+      assert.deepEqual(await Promise.all([server(enqueue),server(enqueue)]),['t','t']);
+      const schedule = 'select extract(epoch from proxima-inicio)::int from verificaciones_davipay';
+      assert.equal(await server(schedule),'10');
+      assert.equal(await server(claim),'');
+      await due();
+      assert.equal(await server(claim.replace('live','test')),'');
+      const jobs = (await Promise.all([server(claim),server(claim)])).filter(Boolean);
+      assert.equal(jobs.length,1);
+      const stale = JSON.parse(jobs[0]);
+      await run("update verificaciones_davipay set vence=now()-interval '1 second'");
+      const first = JSON.parse(await server(claim));
+      assert.notEqual(first.lease,stale.lease);
+      assert.equal(await finish(stale,'resuelta'),'caducada');
+      assert.equal(await finish(first,'reintentar'),'pendiente');
+      for (const delay of [30,60,120]) {
+        await server(enqueue);
+        assert.equal(await server(schedule),String(delay));
+        await due();
+        const job = JSON.parse(await server(claim));
+        assert.equal(job.alert,false);
+        assert.equal(await finish(job,'reintentar'),delay===120?'revision':'pendiente');
+      }
+      const alert = JSON.parse(await server(claim));
+      assert.equal(alert.alert,true);
+      assert.equal(await finish(alert,'sin_aviso'),'revision');
+      assert.equal(await server(claim),'');
+      await due();
+      assert.equal(await finish(JSON.parse(await server(claim)),'avisada'),'revision');
+      await server(enqueue);
+      await due();
+      assert.equal(await finish(JSON.parse(await server(claim)),'resuelta'),'resuelta');
+      await server(enqueue);
+      assert.equal(await server("select estado,consultas,proxima is null from verificaciones_davipay"),'resuelta|1|t');
     });
   } finally {
     if (starting) ctl('stop', '-m', 'fast');

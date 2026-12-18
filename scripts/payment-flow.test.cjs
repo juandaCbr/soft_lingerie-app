@@ -1,3 +1,4 @@
+// SC1. Verificar recepción y procesamiento diferido con dobles de Supabase, Apify y notificaciones.
 // SC1. Aislar el transporte HTTPS de detalle de Apify para que el arnés nunca contacte al proveedor.
 // SC1. Reproducir respuestas de prueba de DaviPay con datos sintéticos. Nunca emitir pagos reales.
 // SC1. Verificar que producción tampoco admita una selección explícita de la pasarela retirada.
@@ -567,6 +568,46 @@ function smartHarness(change={},env={}) {
 }
 const checkSC = (h,refPayco) => h.load('app/api/davipay/status/route.ts').POST(
   request({reference:ref,refPayco},{cookie:proof()}));
+test('SC1 el webhook con cola solo confirma tras persistir el aviso firmado',async()=>{
+  const h=smartHarness({},{DAVIPAY_QUEUE_ENABLED:'true'});
+  const notify=h.load('app/api/davipay/confirmation/route.ts').POST;
+  assert.equal((await notify(noticeSC({x_signature:'a'.repeat(64)}))).status,401);
+  assert.equal(h.state.rpcs.length,0);
+  for(const data of [false,null,true]) {
+    h.state.smartRpc=()=>({data});
+    assert.equal((await notify(noticeSC())).status,data?200:503);
+  }
+  assert.deepEqual(h.state.rpcs[0],{name:'encolar_davipay',args:{
+    p_factura:invoiceSC,p_tx:'tx-123',p_ref:'12345',p_comercio:'123',p_monto:41000,p_ambiente:'live'
+  }});
+  assert.equal(h.state.calls.length,0);
+});
+test('SC1 la cola recupera log tardío y no vuelve a aprobar ni descontar al reanudar',async()=>{
+  const h=smartHarness();
+  const {processNext}=h.load('modules/payments/server/davipay-queue.ts');
+  const db=h.load('modules/payments/server/smart-checkout.ts').dbClient();
+  const config=h.load('modules/payments/server/smart-config.ts').smartConfig();
+  const original=h.state.smartRpc;
+  const job={id:'id',lease:'lease',alert:false,invoice:invoiceSC,paymentRef:'12345',tx:'tx-123',amount:41000};
+  h.state.smartRpc=(name,args)=>name==='reservar_davipay'?{data:job}:original(name,args);
+  const log=h.state.detail.data.log;
+  h.state.detail.data.log=null;
+  await processNext(db,config);
+  assert.equal(h.state.rpcs.at(-1).args.p_motivo,'log');
+  assert.equal(h.state.rpcs.at(-1).args.p_resultado,'reintentar');
+  h.state.detail.data.log=log;
+  await processNext(db,config);
+  await processNext(db,config);
+  assert.equal(h.state.rpcs.at(-1).args.p_resultado,'resuelta');
+  for (const name of ['registrar_evento_pago','descontar_stock_venta']) {
+    assert.equal(h.state.rpcs.filter(r=>r.name===name).length,1);
+  }
+  job.alert=true;
+  const before=h.state.calls.length;
+  await processNext(db,config);
+  assert.equal(h.state.rpcs.at(-1).args.p_resultado,'sin_aviso');
+  assert.equal(h.state.calls.length,before);
+});
 const rejectedSC = {...txSC,x_response:'Rechazada',x_cod_response:'2',x_transaction_state:'Rechazada',
   x_cod_transaction_state:'2',x_errorcode:'04',x_test_request:'TRUE'};
 

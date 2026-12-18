@@ -1,4 +1,4 @@
-// SC1. Reutilizar solo el envío de avisos administrativos para la primera aprobación de Smart Checkout.
+// SC1. Compartir ntfy y Pushover con la cola de Smart Checkout. Distinguir revisión de venta confirmada.
 // Fase 3. Confirma la venta verificada con Wompi y distingue la recuperación de inventario del cobro.
 import crypto from "crypto";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
@@ -50,7 +50,7 @@ export function validarChecksumEventoWompi(
   return crypto.timingSafeEqual(Buffer.from(local, 'hex'), Buffer.from(signature.checksum, 'hex'));
 }
 
-async function enviarNotificacionPushover(mensaje: string) {
+async function enviarNotificacionPushover(mensaje: string, revision = false) {
   const userKey = process.env.PUSHOVER_USER_KEY;
   const apiToken = process.env.PUSHOVER_API_TOKEN;
 
@@ -61,33 +61,31 @@ async function enviarNotificacionPushover(mensaje: string) {
 
   try {
     const res = await fetch("https://api.pushover.net/1/messages.json", {
+      signal: AbortSignal.timeout(8000),
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         token: apiToken,
         user: userKey,
         message: mensaje,
-        title: "¡NUEVA VENTA SOFT LINGERIE! 💖",
-        sound: "cashregister",
+        title: revision ? "Revisar pago DaviPay" : "¡NUEVA VENTA SOFT LINGERIE! 💖",
+        sound: revision ? "pushover" : "cashregister",
         priority: 1,
       }),
     });
     const payload = await res.json().catch(() => ({}));
     if (!res.ok || payload?.status !== 1) {
-      console.error("Pushover rejected notification:", {
-        statusCode: res.status,
-        payload,
-      });
+      console.error("Pushover rechazó el aviso", res.status);
       return false;
     }
     return true;
-  } catch (err) {
-    console.error("Error enviando push:", err);
+  } catch {
+    console.error("No se pudo enviar el aviso por Pushover");
     return false;
   }
 }
 
-async function enviarNotificacionNtfy(mensaje: string) {
+async function enviarNotificacionNtfy(mensaje: string, revision = false) {
   const topic = process.env.NTFY_TOPIC;
   if (!topic) return false;
   const server = (process.env.NTFY_SERVER || "https://ntfy.sh").replace(/\/+$/, "");
@@ -97,9 +95,9 @@ async function enviarNotificacionNtfy(mensaje: string) {
 
   const headers: Record<string, string> = {
     "Content-Type": "text/plain; charset=utf-8",
-    "Title": "Nueva venta Soft Lingerie",
+    "Title": revision ? "Revisar pago DaviPay" : "Nueva venta Soft Lingerie",
     "Priority": "urgent",
-    "Tags": "moneybag,shopping_cart",
+    "Tags": revision ? "warning" : "moneybag,shopping_cart",
   };
 
   if (token) {
@@ -110,26 +108,26 @@ async function enviarNotificacionNtfy(mensaje: string) {
 
   try {
     const res = await fetch(`${server}/${encodeURIComponent(topic)}`, {
+      signal: AbortSignal.timeout(8000),
       method: "POST",
       headers,
       body: mensaje,
     });
     if (!res.ok) {
-      const txt = await res.text().catch(() => "");
-      console.error("ntfy rejected notification:", { statusCode: res.status, body: txt });
+      console.error("ntfy rechazó el aviso", res.status);
       return false;
     }
     return true;
-  } catch (err) {
-    console.error("Error enviando ntfy:", err);
+  } catch {
+    console.error("No se pudo enviar el aviso por ntfy");
     return false;
   }
 }
 
-export async function enviarNotificacionAdmin(mensaje: string) {
+export async function enviarNotificacionAdmin(mensaje: string, revision = false) {
   // Preferimos canal gratuito (ntfy) y dejamos Pushover como fallback legado.
-  if (await enviarNotificacionNtfy(mensaje)) return true;
-  return enviarNotificacionPushover(mensaje);
+  if (await enviarNotificacionNtfy(mensaje, revision)) return true;
+  return enviarNotificacionPushover(mensaje, revision);
 }
 
 /**

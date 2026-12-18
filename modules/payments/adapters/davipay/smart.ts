@@ -1,3 +1,4 @@
+// SC1. El proceso de la cola usa una sola lectura de Apify por turno. Supabase programa el siguiente.
 // SC1. Distinguir respuesta y estado de DaviPay en consultas verificadas. El código 2 solo no acredita cancelación.
 // SC1. Reconsultar solo lecturas temporales de Apify. Cancelada exige estado 11 y evidencia coherente.
 // SC1. Verificar el aviso con el detalle autenticado de Apify. Sin datos completos no se acredita la venta.
@@ -105,12 +106,12 @@ function record(value:unknown):value is Record<string,unknown> {
 }
 
 // Solo la referencia numérica cubierta por la firma puede iniciar esta consulta privada.
-export async function lookupSignedDetail(config:SmartConfig, paymentRef:string):Promise<PaymentObservation> {
+export async function lookupSignedDetail(config:SmartConfig, paymentRef:string, queued=false):Promise<PaymentObservation> {
   const numeric = Number(paymentRef);
   if (!/^[1-9]\d*$/.test(paymentRef) || !Number.isSafeInteger(numeric)) throw new VerificationError('reference');
   // Un único token por aviso. Nunca repetir la creación de sesión, el cobro ni escrituras desde aquí.
   let token:string | undefined;
-  const waits = [500,1500];
+  const waits = queued ? [] : [500,1500];
   for (let attempt=0; ; attempt++) {
     try {
       if (!token) {

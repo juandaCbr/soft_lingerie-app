@@ -1,9 +1,9 @@
-<!-- SC1. Seguimiento del webhook con Apify, PM2 y Supabase. Mantener pausa y test. -->
+<!-- SC1. Seguimiento de la cola de DaviPay. Depende de Supabase y PM2. Mantener mantenimiento y test. -->
 # Soft Lingerie · DaviPay Smart Checkout
 
-**17 de diciembre de 2026.** El propietario aplicó SC1-supabase.sql y desplegó 5393f1c en Contabo. Vista administrativa activa durante mantenimiento con DAVIPAY_PAYMENT_MODE=test. Tarjeta DECLINED y DaviPlata FAILED tras reprocesar los avisos. PSE DECLINED tras el retorno. Dos avisos automáticos respondieron 503 y las consultas manuales posteriores funcionaron. Causa aún desconocida. Falta validar aprobación y confirmación automática.
+**17 de diciembre de 2026.** Última versión confirmada en Contabo 9c112bf. El propietario aplicó SC1-supabase.sql. Mantenimiento activo y vista de administrador en test. Las pruebas manuales registraron DECLINED, CANCELLED y FAILED sin descuento de inventario. El último aviso automático agotó las consultas sin log completo. Apify sí devolvió el detalle después. Falta validar la aprobación y el procesamiento automático.
 
-**SC1 · Recuperación y diagnóstico.** El aviso Cancelada de las 15:22:02 informó respuesta 2 y estado 11. La consulta en 5393f1c quedó PENDING. El ajuste admite respuesta 2 o 11 con estado 11 y etiqueta Cancelada coherente en la consulta independiente. Pendiente de verificar en VPS. El webhook puede reconsultar Apify dos veces tras fallos temporales. Si la versión del intento cambió, releer una vez antes de registrar. Buscar [davipay:confirmation] en PM2. No compartir logs crudos, firmas ni datos de clientes. Sin pruebas locales por instrucción del propietario. Validar en VPS en test. No ejecutar de nuevo el SQL ni el deploy.sh que clona main. Reprocesar avisos, abrir la tienda o activar live requiere autorización específica.
+**Cola persistente.** [SQL, despliegue y operación](cola-davipay.md). Migración incremental y despliegue pendientes de autorización. DAVIPAY_QUEUE_ENABLED queda apagado por defecto. Pruebas con PostgreSQL temporal y dobles locales. No reprocesar los avisos históricos ni activar live sin autorización. Conservar la rama feature/davipay-smart-checkout.
 
 ## SC1 · Checkout alojado
 

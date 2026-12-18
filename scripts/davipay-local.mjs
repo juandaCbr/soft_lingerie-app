@@ -1,3 +1,4 @@
+// Posmigración DaviPay. Verificar limpieza y pago tardío solo en PostgreSQL temporal, con reversión.
 // L4. Retirar bloques históricos sin cambiar el flujo activo.
 // Fase 14.12. Contrastar las compras de Edge con PostgreSQL temporal. Sin escrituras externas.
 // Fase 14.11. Registrar operaciones ficticias y servir el panel de solo lectura dentro del clúster temporal.
@@ -148,6 +149,46 @@ try {
     (select count(*) from ventas_realizadas where estado_pago='PENDIENTE' and not stock_descontado),
     (select count(*) from transacciones_pago)`,'service_role'),'2|12|1|0');
 
+  query(file('sql/2026-12-18-pendientes.sql'));
+  if (check) {
+    // La prueba usa el pedido inicial y revierte incluso los permisos de la base temporal.
+    assert.equal(query(`begin;
+      grant update, delete on ventas_realizadas to service_role;
+      insert into transacciones_pago(referencia_pedido,referencia_intento,proveedor,comercio,ambiente,metodo,monto_cop)
+        select referencia_pedido,'intento-local','davipay','local','test','PSE',41000 from ventas_realizadas;
+      set local role service_role;
+      select limpiar_pedido_pendiente(id) from ventas_realizadas;
+      select count(*) from ventas_realizadas where archivado_admin_en is null or estado_pago <> 'PENDIENTE';
+      do $$ begin
+        begin
+          update ventas_realizadas set monto_total=1;
+          raise exception 'Monto desprotegido';
+        exception when raise_exception then
+          if sqlerrm <> 'Pedido protegido por un pago' then raise; end if;
+        end;
+        begin
+          update ventas_realizadas set estado_pago='APROBADO';
+          raise exception 'Aprobación desprotegida';
+        exception when raise_exception then
+          if sqlerrm not in ('Pago sin confirmar o en revisión','No se permite aprobación manual con historial de pagos') then raise; end if;
+        end;
+      end $$;
+      reset role;
+      update transacciones_pago set ambiente='live', estado='APPROVED', id_externo='simulado';
+      set local role service_role;
+      do $$ begin perform aprobar_venta_pago('intento-local'); end $$;
+      select count(*) from ventas_realizadas join transacciones_pago using(referencia_pedido)
+        where archivado_admin_en is null or estado_pago <> 'PENDIENTE';
+      select limpiar_pedido_pendiente(id) from ventas_realizadas;
+      rollback;`).replaceAll('\r',''), 'archivado\n0\n1\nconflicto');
+    assert.equal(query(`begin;
+      grant update, delete on ventas_realizadas to service_role;
+      set local role service_role;
+      select limpiar_pedido_pendiente(id) from ventas_realizadas;
+      select count(*) from ventas_realizadas;
+      rollback;`).replaceAll('\r',''), 'eliminado\n0');
+  }
+
   // Sustituir secretos antes de cargar Next. El proceso original y el .env permanecen intactos.
   for (const name of Object.keys(process.env)) {
     if (/^(PG|NEXT_PUBLIC_|SUPABASE_|WOMPI_|DAVIPAY_|PUSHOVER_|NTFY_|CRON_)/i.test(name)) process.env[name]='';
@@ -222,6 +263,7 @@ try {
   console.log('Ctrl+C detiene la simulación y descarta los datos temporales.');
 } catch (error) {
   console.error('No se pudo iniciar la simulación local.',error.code ?? error.name);
+  if (check && error.stderr) console.error(error.stderr.toString().split('\n')[0]);
   if (check && (error.name === 'TimeoutError' || error.name === 'AssertionError')) console.error(error.message.slice(0,350));
   await stop(1);
 }

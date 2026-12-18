@@ -1,3 +1,4 @@
+// Posmigración DaviPay. Sincronizar la limpieza con Supabase Realtime y mostrar aprobaciones tardías.
 // L4. Retirar bloques históricos sin cambiar el flujo activo.
 // L3. Mostrar la referencia común de cada venta de Supabase y distinguir los cobros manuales.
 // Fase 12. Panel de ventas React y Supabase. Consulta opcional de historial con autorización en servidor.
@@ -93,7 +94,17 @@ function AdminPedidosContent() {
           setVentas(prev => [payload.new, ...prev]);
           if (payload.new.estado_pago === 'APROBADO') toast.success("¡Nueva venta recibida!");
         } else if (payload.eventType === 'UPDATE') {
-          setVentas(prev => prev.map(v => v.id === payload.new.id ? payload.new : v));
+          const venta = payload.new;
+          setVentas(prev => {
+            if (venta.estado_pago === 'PENDIENTE' && venta.archivado_admin_en) {
+              return prev.filter(v => v.id !== venta.id);
+            }
+            // Una aprobación tardía puede llegar después de recargar la lista sin el pendiente.
+            if (!prev.some(v => v.id === venta.id)) {
+              return [venta, ...prev].sort((a, b) => Date.parse(b.fecha) - Date.parse(a.fecha));
+            }
+            return prev.map(v => v.id === venta.id ? venta : v);
+          });
         } else if (payload.eventType === 'DELETE') {
           setVentas(prev => prev.filter(v => v.id !== payload.old.id));
         }
@@ -195,7 +206,7 @@ function AdminPedidosContent() {
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error || "No se pudo eliminar");
-      toast.success("Pedido pendiente eliminado.");
+      toast.success(j.archivado ? "Pedido archivado. Se conservó el historial de pagos." : "Pedido pendiente eliminado.");
       setPedidoAEliminarPendiente(null);
       await cargarVentas();
       scrollToTop();
@@ -483,7 +494,7 @@ function AdminPedidosContent() {
                               onClick={() => setPedidoAEliminarPendiente(venta)}
                               className="w-full bg-amber-50 text-rose-800 py-3 rounded-2xl font-black text-[12px] uppercase tracking-widest hover:bg-rose-200 transition-all flex items-center justify-center gap-2 border border-rose-200"
                             >
-                              <Trash2 size={14} /> Eliminar pedido pendiente
+                              <Trash2 size={14} /> Retirar pedido pendiente
                             </button>
                             <p className="text-[12px] text-center opacity-50 font-medium leading-relaxed px-1">
                               Borra el pedido. Como era pendiente de pago, no afecta el inventario (nunca descontó stock).
@@ -602,9 +613,9 @@ function AdminPedidosContent() {
               <div className="w-20 h-20 bg-rose-50 rounded-full flex items-center justify-center mx-auto mb-4 text-rose-600">
                 <Trash2 size={40} />
               </div>
-              <h2 className="text-2xl font-black font-display">¿Eliminar pedido pendiente?</h2>
+              <h2 className="text-2xl font-black font-display">¿Retirar pedido pendiente?</h2>
               <p className="text-sm opacity-60 mt-3 px-2 text-balance">
-                Se borrará el registro del pedido. Como estaba pendiente de pago, <strong>nunca descontó inventario</strong>, así que no se altera el stock. Úsalo para pedidos duplicados, pruebas o carritos abandonados.
+                Si tiene intentos de pago, se archivará y volverá a aparecer si se aprueba el pago. Si no tiene intentos, se eliminará definitivamente. El inventario no cambia.
               </p>
               <p className="text-xs font-bold text-[#4a1d44] mt-4">{normalizeNombreCliente(pedidoAEliminarPendiente.nombre_cliente ?? '')}</p>
             </div>
@@ -616,7 +627,7 @@ function AdminPedidosContent() {
                 className="w-full bg-rose-600 text-white py-5 rounded-2xl font-black text-xs uppercase tracking-widest shadow-xl active:scale-95 transition-all flex items-center justify-center gap-2"
               >
                 {procesandoAccion ? <Loader2 className="animate-spin" /> : <Trash2 size={18} />}
-                Eliminar pedido
+                Retirar pedido
               </button>
               <button type="button" onClick={() => setPedidoAEliminarPendiente(null)} className="w-full bg-gray-50 text-gray-500 py-4 rounded-2xl font-bold text-xs uppercase tracking-widest">
                 Cancelar

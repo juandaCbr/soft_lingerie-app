@@ -1,3 +1,4 @@
+// Posmigración DaviPay. Limpiar pendientes mediante la RPC de Supabase sin borrar pagos ni tocar stock.
 // L4. Retirar bloques históricos sin cambiar el flujo activo.
 // Fase 14. Eliminación administrativa con Supabase y Next. Verificar el estado al borrar, sin tocar stock.
 import { createClient } from "@supabase/supabase-js";
@@ -48,14 +49,7 @@ async function assertAdminSession(): Promise<{ ok: true } | { ok: false; status:
   return { ok: true };
 }
 
-/**
- * Elimina un pedido PENDIENTE.
- *
- * REGLA DE STOCK: un pedido PENDIENTE NUNCA descontó stock (el descuento solo
- * ocurre al pasar a APROBADO). Por tanto, eliminar un pendiente solo borra la
- * fila → NO se toca el inventario. Esta acción es de limpieza visual para que
- * el panel no se llene de pedidos abandonados.
- */
+
 export async function POST(request: Request) {
   const session = await assertAdminSession();
   if (!session.ok) {
@@ -74,33 +68,19 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "JSON inválido" }, { status: 400 });
   }
 
-  const ventaId = body.ventaId?.trim();
+  const ventaId = typeof body?.ventaId === "string" ? body.ventaId.trim() : "";
   if (!ventaId) {
     return NextResponse.json({ error: "ventaId requerido" }, { status: 400 });
   }
 
-  const { data: venta, error: fetchErr } = await admin.from("ventas_realizadas").select("*").eq("id", ventaId).maybeSingle();
-
-  if (fetchErr || !venta) {
-    return NextResponse.json({ error: "Pedido no encontrado" }, { status: 404 });
+  // El bloqueo y la decisión se realizan en una sola transacción.
+  const { data, error } = await admin.rpc("limpiar_pedido_pendiente", { p_id: ventaId });
+  if (error || !["eliminado", "archivado", "conflicto"].includes(data)) {
+    console.error("venta-eliminar-pendiente:", error?.code);
+    return NextResponse.json({ error: "No se pudo retirar el pedido." }, { status: 500 });
   }
-
-  if (venta.estado_pago !== "PENDIENTE") {
-    return NextResponse.json({ error: "Solo se pueden eliminar pedidos pendientes de pago" }, { status: 400 });
+  if (data === "conflicto") {
+    return NextResponse.json({ error: "El pedido cambió o ya no se puede retirar. Actualiza la lista." }, { status: 409 });
   }
-
-  // No se repone stock: el pedido PENDIENTE nunca descontó inventario.
-  // La lectura anterior sirve para informar al administrador. El DELETE decide sobre la versión vigente.
-  const { data: eliminada, error: delErr } = await admin.from("ventas_realizadas")
-    .delete().eq("id", ventaId).eq("estado_pago", "PENDIENTE").select("id").maybeSingle();
-
-  if (delErr) {
-    console.error("venta-eliminar-pendiente delete:", delErr);
-    return NextResponse.json({ error: delErr.message }, { status: 500 });
-  }
-
-  if (!eliminada) {
-    return NextResponse.json({ error: "El pedido cambió o ya fue eliminado. Actualiza la lista." }, { status: 409 });
-  }
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, archivado: data === "archivado" });
 }

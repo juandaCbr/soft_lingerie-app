@@ -1,3 +1,4 @@
+// Posmigración DaviPay. Simular la RPC de limpieza sin conectar a Supabase ni alterar ventas.
 // L4. Retirar bloques históricos sin cambiar el flujo activo.
 // L3. Probar referencias históricas y confirmación administrativa sin conectar a Supabase.
 // L2. Verificar los controles de pedido con Smart Checkout simulado sin contactar a proveedores.
@@ -29,7 +30,6 @@ function harness(options = {}) {
     NEXT_PUBLIC_SITE_URL:'https://tienda.example', CHECKOUT_SESSION_SECRET:'a'.repeat(64), ...options.env };
   const cache = new Map();
   const db = { rpc: async (name, args) => { state.rpcs.push({ name, args }); if (state.smartRpc) return state.smartRpc(name,args); return { data: {}, error: state.rpcError || null }; }, from(table) {
-    if (state.adminDelete && table === 'ventas_realizadas') return state.adminDelete();
     let write;
     let single = false;
     const query = new Proxy({}, { get(_, method) {
@@ -82,29 +82,18 @@ function harness(options = {}) {
   return { load, state };
 }
 
-for (const status of ['PENDIENTE', 'APROBADO', null]) {
-  test('eliminar pendiente respeta el estado al borrar: ' + (status ?? 'ya eliminado'), async () => {
-    let deleted = false;
-    const { load, state } = harness({ perfiles: { es_admin: true }, adminDelete() {
-      const filters = {};
-      let deleting = false;
-      return {
-        select() { return this; },
-        eq(key, value) { filters[key] = value; return this; },
-        delete() { deleting = true; return this; },
-        async maybeSingle() {
-          if (!deleting) return { data: { id: '123', estado_pago: 'PENDIENTE' } };
-          assert.deepEqual(filters, { id: '123', estado_pago: 'PENDIENTE' });
-          deleted = status === filters.estado_pago;
-          return { data: deleted ? { id: '123' } : null };
-        },
-      };
-    } });
+for (const resultado of ['eliminado', 'archivado', 'conflicto', 'error']) {
+  test('limpieza de pendiente: ' + resultado, async () => {
+    const { load, state } = harness({ perfiles: { es_admin: true }, smartRpc: () =>
+      resultado === 'error' ? { error: { message: 'detalle privado' } } : { data: resultado } });
     const { POST } = load('app/api/admin/venta-eliminar-pendiente/route.ts');
-    const response = await POST(new Request('https://tienda.example/api/admin/venta-eliminar-pendiente', { method: 'POST', body: JSON.stringify({ ventaId: '123' }) }));
-    assert.equal(response.status, status === 'PENDIENTE' ? 200 : 409);
-    assert.equal(deleted, status === 'PENDIENTE');
-    assert.deepEqual(state.rpcs, []);
+    const response = await POST(new Request('https://tienda.example/api/admin/venta-eliminar-pendiente', {
+      method: 'POST', body: JSON.stringify({ ventaId: '123' }),
+    }));
+    assert.deepEqual(state.rpcs, [{ name: 'limpiar_pedido_pendiente', args: { p_id: '123' } }]);
+    assert.equal(response.status, resultado === 'error' ? 500 : resultado === 'conflicto' ? 409 : 200);
+    if (response.ok) assert.equal((await response.json()).archivado, resultado === 'archivado');
+    else assert.doesNotMatch(await response.text(), /detalle privado/);
   });
 }
 const ref = 'SOFT-1796396400000-abc';

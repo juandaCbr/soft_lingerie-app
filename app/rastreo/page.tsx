@@ -3,6 +3,7 @@
 // SC1. Consultar correos con igualdad y sin comodines. No registrar direcciones del comprador.
 // SC1. Proyectar solo datos de seguimiento. Conservar búsquedas históricas sin interpolar filtros del cliente.
 // SC1. Permitir rastreo exacto por referencia del motor cuando viene del checkout alojado. Mantener consultas históricas.
+// 2026-12-18. Envolver la referencia larga en el cuadro de resultado (min-w-0 + break-words) para que no desborde la tarjeta.
 "use client";
 
 import { useState, useEffect, Suspense, useCallback } from 'react';
@@ -174,9 +175,9 @@ function RastreoContent() {
                   )}
                 </div>
               </div>
-              <div className="text-left md:text-right">
+              <div className="min-w-0 text-left md:text-right">
                 <span className="text-sm font-semibold text-brand-dark">Referencia</span>
-                <p className="mt-1 text-sm font-medium tabular-nums text-ink/65">{referenciaPedido(pedido) || '---'}</p>
+                <p className="mt-1 max-w-full break-words text-sm font-medium leading-snug tabular-nums text-ink/65">{referenciaPedido(pedido) || '---'}</p>
               </div>
             </div>
 

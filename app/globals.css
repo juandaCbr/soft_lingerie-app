@@ -1,3 +1,7 @@
+/*
+ * Estilos globales de la tienda: tokens de marca, fuentes, utilidades propias (bg-cielo, grain)
+ * y ajustes de base. 2026-12-18: cursor de puntero en todos los botones clicables (bloque @layer base).
+ */
 @import "tailwindcss";
 
 @theme {
@@ -143,6 +147,21 @@ html, body {
 
 * {
   box-sizing: border-box;
+}
+
+/* Cursor de puntero en los controles clicables para indicar que son botones.
+   Va en @layer base a propósito: así un cursor-* puesto en el propio botón
+   (p. ej. cursor-not-allowed en un control deshabilitado) sigue teniendo prioridad.
+   Los :disabled quedan excluidos y conservan su cursor nativo. */
+@layer base {
+  button:not(:disabled),
+  input[type="submit"]:not(:disabled),
+  input[type="button"]:not(:disabled),
+  input[type="reset"]:not(:disabled),
+  input[type="file"]:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
 }
 
 /* Celular sin zoom molesto:

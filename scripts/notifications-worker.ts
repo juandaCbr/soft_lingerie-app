@@ -1,14 +1,15 @@
-// Fase 2. Proceso único de PM2 con Node, tsx y variables privadas. Sin cola real en pruebas.
+// Fase 3. Proceso único de PM2 con Node, tsx y plantillas React Email. Sin cola real en pruebas.
 import { setTimeout as pause } from 'node:timers/promises';
 import { mailConfig } from '@/app/lib/mail-config';
-import { processBatch, type Render } from '@/modules/notifications/processor';
+import { processBatch } from '@/modules/notifications/processor';
+import { renderNotification } from '@/modules/notifications/templates';
 import { mailQueue } from '@/modules/notifications/repository';
 import { smtpSender } from '@/modules/notifications/smtp';
 
-async function main(render?: Render) {
+async function main() {
   const config = mailConfig();
-  if (!config || config.test || !render) {
-    console.info('[correo] En pausa por configuración o plantillas pendientes');
+  if (!config || config.test) {
+    console.info('[correo] En pausa por configuración');
     return;
   }
   const queue = mailQueue();
@@ -20,7 +21,7 @@ async function main(render?: Render) {
   process.once('SIGINT', stop);
   while (!signal.aborted) {
     try {
-      await processBatch(config, queue, render, send, signal);
+      await processBatch(config, queue, renderNotification, send, signal);
     } catch {
       console.error('[correo] Lote interrumpido');
     }
@@ -28,7 +29,6 @@ async function main(render?: Render) {
   }
 }
 
-// Conectar el renderizador en la fase 3 antes de habilitar reservas.
 main().catch(() => {
   console.error('[correo] Error de configuración');
   process.exitCode = 1;

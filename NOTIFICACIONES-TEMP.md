@@ -1,10 +1,14 @@
-<!-- Plan temporal de correos posmigración. Guía de continuidad para Next.js, Supabase, PM2 y Hostinger. Fase 2 local. Sin secretos ni permisos de ejecución. -->
+<!-- Plan temporal de correos posmigración. Guía de continuidad para Next.js, Supabase, PM2 y Hostinger. Fase 3 local. Sin secretos ni permisos de ejecución. -->
 # Soft Lingerie · Correos de pedidos
 
-**Último avance · 19 dic 2026.** Fase 1 publicada en la rama `feature/notificaciones-correo` (fe122c0). Fase 2 terminada solo en local, sin commit ni push. Pendiente autorización para la fase 3. Sin cambios en Supabase, PM2 ni producción. Sin envíos reales.
+**Último avance · 19 dic 2026.** Fases 1 y 2 publicadas en `feature/notificaciones-correo` (fe122c0 y cadd392). Fase 3 terminada solo en local, sin commit ni push. Pendiente autorización para fase 4. Sin cambios en Supabase, PM2 ni producción. Sin envíos reales.
+
+- `modules/notifications/templates.tsx` genera HTML y texto con `@react-email/render`, logo original, miniatura del VPS o respaldo, rastreo por referencia y WhatsApp del sitio. Se conectó al worker. El entorno local privado conserva envíos desactivados y modo de prueba, sin contraseña SMTP ni destino de prueba. No versionarlo.
+- Contrato para fase 4. Todas requieren `referencia`. Compra requiere `direccion` completa, `envio`, `total` en COP enteros y `productos` sin línea de envío, con `nombre`, `talla`, `color`, `cantidad`, `precio_unitario` y ruta local `thumb` opcional. Nacional requiere `transportadora` y `guia`. Usar datos validados por el servidor.
+- Pruebas de fase 3. En PowerShell definir `$env:TSX_TSCONFIG_PATH="$PWD/scripts/tsconfig.notifications.json"` sin condición react-server para React DOM. `node --import tsx --test tests/notifications/templates.test.ts tests/notifications/processor.test.ts` pasó 10/10. `node --import tsx tests/notifications/preview.mjs` pasó 8 vistas en Edge sin conexión con imágenes bloqueadas a 320 y 1280 px. Enlaces validados por estructura, sin consultas externas. TypeScript aprobado y arranque del worker desactivado comprobado.
 
 - `app/lib/mail-config.ts` valida el entorno privado. `modules/notifications/` separa repositorio, procesador y SMTP. Nodemailer y sus tipos declarados en package.json y package-lock.json.
-- `scripts/notifications-worker.ts` y `.sh` para una sola instancia PM2. El worker termina sin consultar la cola si está desactivado, en pruebas o sin renderizador. Conectar las plantillas en fase 3. No iniciar en PM2 todavía.
+- `scripts/notifications-worker.ts` y `.sh` para una sola instancia PM2. El worker termina sin consultar la cola si está desactivado o en pruebas. No iniciar en PM2 todavía.
 - Se cuentan aceptaciones confirmadas en las últimas 24 h por `enviado_en` al iniciar cada lote y se actualiza el consumo en memoria antes de reservar otro mensaje. Los casos inciertos pasan a revisión y detienen el lote. El conteo excluye esos casos y los envíos manuales. Verificar consumo del buzón antes de activar.
 - Pruebas locales con SMTP y repositorio simulados, 5/5 aprobadas. Cubren aislamiento, configuración, cuota, reinicio, errores y cierre fallido. TypeScript sin emisión y ESLint de los archivos TS afectados pasaron. En PowerShell usar `$env:NODE_PATH="$PWD/node_modules/next/dist/compiled"; node --conditions=react-server --import tsx --test tests/notifications/processor.test.ts`. Pendiente validar integración PostgREST y SMTP real con autorización.
 
@@ -23,7 +27,7 @@
 
 - [x] **1 · Cola SQL local.** Tipo de venta y rutas revisados. SQL preparado y probado en PostgreSQL temporal. Sin instalar en Supabase.
 - [x] **2 · Configuración y procesamiento.** Configuración, repositorio, SMTP, procesador y worker independientes preparados y probados localmente con simulaciones.
-- [ ] **3 · Cuatro plantillas.** Crear componentes compartidos en React Email, HTML responsive y alternativa de texto plano. Verificar vistas móvil y escritorio con datos ficticios, imágenes bloqueadas y enlaces válidos.
+- [x] **3 · Cuatro plantillas.** HTML adaptable y texto plano preparados y probados con datos ficticios.
 - [ ] **4 · Eventos.** Encolar en la misma transacción del cambio de estado, sin llamadas SMTP. Cubrir pagos automáticos y manuales, ambos despachos y entrega. Probar avisos repetidos, aprobaciones tardías y cambios de estado. Ejecutar regresión de pagos e inventario.
 - [ ] **5 · Administración.** Historial, filtros, reintento controlado, configuración por tipo, consumo y alertas ntfy/Pushover. Vista previa móvil/escritorio sin envío y prueba explícita al buzón autorizado. Verificar sesión y `perfiles.es_admin` en cada API. Reutilizar paginación administrativa.
 - [ ] **6 · Validación y activación.** Ejecutar pruebas del módulo, `npm run test:payments`, TypeScript y ESLint de archivos afectados. Confirmar entorno antes de desarrollo o compilación. Verificar cuotas, remitente y DNS del dominio. Con permisos correspondientes, instalar SQL, desplegar desactivado, probar buzón autorizado y habilitar gradualmente. Para pausar, desactivar el worker y conservar pendientes.

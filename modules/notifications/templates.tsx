@@ -83,7 +83,7 @@ function content({ plantilla, datos }: Job) {
       return { title: 'Gracias por elegirnos', body: <>
         <p>Tu pedido figura como entregado. Esperamos que disfrutes cada prenda.</p>
         <p><strong>Para cuidar tus prendas</strong><br />
-          Revisa la etiqueta de lavado. Para las prendas delicadas, usa jabón suave y déjalas secar a la sombra.</p>
+          Te recomendamos lavar tus prendas a mano con agua fría y jabón suave. Evita retorcerlas y déjalas secar a la sombra.</p>
         <p>Si aún no recibes el paquete o necesitas ayuda, escríbenos por WhatsApp.</p>
       </> };
     default: throw Error('Plantilla desconocida');

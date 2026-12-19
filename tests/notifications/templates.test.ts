@@ -29,7 +29,12 @@ for (const plantilla of ['compra_v1','despacho_nacional_v1','despacho_local_v1',
       assert.match(text,/Talla M/);
     }
     if (plantilla === 'despacho_local_v1') assert.match(text,/teléfono/);
-    if (plantilla === 'entrega_v1') assert.match(text,/lavado/);
+    if (plantilla === 'entrega_v1') {
+      for (const version of [html, text]) {
+        assert.match(version, /lavar tus prendas a mano con agua fría y jabón suave/);
+        assert.doesNotMatch(version, /etiqueta/i);
+      }
+    }
   });
 }
 

@@ -1,4 +1,5 @@
-// Fase 4. Probar eventos de correo sobre la instalación UUID temporal de PostgreSQL 17. Sin SMTP ni datos reales.
+// Conciliación DaviPay. Probar SC1, inventario y cola en PostgreSQL 17 temporal. Sin SMTP ni datos reales.
+import { verificarConciliacion } from './conciliacion.mjs';
 import { verifyMailEvents } from '../notifications/events.mjs';
 // SC1. Comprobar que dos pedidos distintos no pueden consumir la misma autorización real. Solo SQL temporal.
 // SC1. Verificar reservas, permisos y calendario de la cola en PostgreSQL temporal. Sin datos externos.
@@ -429,6 +430,8 @@ test('PostgreSQL temporal: concurrencia, permisos y recuperación', async t => {
     });
     await t.test('Correos de pedidos: aprobación, despacho y entrega en la transacción de venta',
       () => verifyMailEvents(sql => query('\\connect smart_uuid\n' + sql), event));
+    await t.test('Conciliación: permisos, versiones, identidad, concurrencia, efectos y reversión',
+      () => verificarConciliacion(sql => query('\\connect smart_uuid\n' + sql)));
   } finally {
     if (starting) ctl('stop', '-m', 'fast');
     // Solo retirar el directorio único de esta ejecución una vez detenido el servidor.

@@ -1,4 +1,4 @@
-// Posmigración DaviPay. Probar IDs numéricos y de texto del panel con Supabase simulado.
+// Conciliación DaviPay. Probar cambios de ID con Supabase y Apify simulados, sin red ni cobros.
 // Posmigración DaviPay. Simular la RPC de limpieza sin conectar a Supabase ni alterar ventas.
 // L4. Retirar bloques históricos sin cambiar el flujo activo.
 // L3. Probar referencias históricas y confirmación administrativa sin conectar a Supabase.
@@ -439,7 +439,9 @@ function smartHarness(change={},env={},mode=env.DAVIPAY_PAYMENT_MODE==='test'?1:
       test:mode,log:{...txSC,...change}}},
     smartRpc(name,args) {
       if (name==='registrar_evento_pago') {
-        attempt.estado=args.p_estado;attempt.id_externo=args.p_externo;attempt.version++;
+        if (args.p_revision) attempt.en_revision=true;
+        else {attempt.estado=args.p_estado;attempt.id_externo=args.p_externo;}
+        return {data:++attempt.version};
       }
       if (name==='aprobar_venta_pago') {
         const primera=!applied;applied=true;
@@ -633,6 +635,72 @@ test('SC1 firma inválida o evidencia distinta no aprueba ni descuenta',async()=
     assert.equal((await f.load('app/api/davipay/confirmation/route.ts').POST(noticeSC())).status,503);
     assert.equal(f.state.rpcs.length,0);
   }
+});
+test('Conciliación: solo la evidencia encolada registra el segundo ID y detiene el cobro',async()=>{
+  const h=smartHarness({x_transaction_id:'tx-B'});
+  const t=h.state.transacciones_pago;
+  Object.assign(t,{estado:'PENDING',id_externo:'tx-A',version:2,en_revision:false});
+  const api=h.load('modules/payments/server/smart-checkout.ts');
+  const cfg=h.load('modules/payments/server/smart-config.ts').smartConfig();
+  const verify=tx=>api.reconcileQueued(api.dbClient(),cfg,{tx,invoice:invoiceSC,amount:41000,paymentRef:'12345'});
+  await assert.rejects(verify('tx-A'),e=>e.reason==='notice');
+  assert.equal((await (await checkSC(h,'12345')).json()).status,'REVIEW');
+  assert.equal(h.state.rpcs.length,0);
+  await assert.rejects(verify('tx-B'),e=>e.reason==='attempt_review');
+  await assert.rejects(verify('tx-B'),e=>e.reason==='attempt_review');
+  assert.equal((await (await checkSC(h,null)).json()).status,'REVIEW');
+  assert.equal(t.id_externo,'tx-A');
+  assert.equal(t.estado,'PENDING');
+  assert.equal(h.state.rpcs.length,1);
+  assert.equal(h.state.rpcs[0].args.p_revision,'TRANSACTION');
+  assert.equal(h.state.rpcs[0].args.p_externo,'tx-B');
+});
+test('Conciliación: una revisión anterior en la cola detiene la espera sin exigir referencia de retorno',async()=>{
+  const h=smartHarness({},{DAVIPAY_QUEUE_ENABLED:'true'});
+  Object.assign(h.state.transacciones_pago,{id:8,estado:'PENDING'});
+  h.state.verificaciones_davipay={estado:'revision'};
+  assert.equal((await (await checkSC(h,null)).json()).status,'REVIEW');
+  assert.equal(h.state.rpcs.length,0);
+});
+test('Conciliación privada: solo lectura, validación independiente y recuperación tras interrupción',async()=>{
+  const h=smartHarness({x_transaction_id:'tx-B'},{NTFY_TOPIC:'demo'});
+  const t=h.state.transacciones_pago;
+  Object.assign(t,{estado:'PENDING',version:2,id_externo:'tx-A'});
+  h.state.verificaciones_davipay=['tx-B','tx-A'].map(transaccion=>({transaccion,referencia_pago:'12345',estado:'revision'}));
+  const db=h.load('modules/payments/server/smart-checkout.ts').dbClient();
+  const config=h.load('modules/payments/server/smart-config.ts').smartConfig();
+  const run=(aplicar=false)=>h.load('modules/payments/server/conciliacion.ts').conciliar(db,config,{id:8,version:2,monto:41000,aplicar});
+  const rpc=h.state.smartRpc;
+  h.state.smartRpc=(name,args)=>{
+    if(name==='conciliar_davipay'){
+      assert.equal(args.p_anterior,'tx-A');
+      assert.equal(args.p_nuevo,'tx-B');
+      Object.assign(t,{estado:'APPROVED',version:3,id_externo:'tx-B'});
+      h.state.conciliaciones_davipay={finalizado_en:null};
+      return {error:{message:'respuesta perdida'}};
+    }
+    if(name==='cerrar_conciliacion_davipay'){
+      h.state.conciliaciones_davipay.finalizado_en='cerrada';
+      return {data:true};
+    }
+    return rpc(name,args);
+  };
+  assert.equal((await run()).estado,'detalle_verificado');
+  for(const tx of ['tx-C','tx-A']){
+    h.state.detail.data.log.x_transaction_id=tx;
+    await assert.rejects(run(true),/Detalle/);
+  }
+  h.state.detail.data.log.x_transaction_id='tx-B';
+  h.state.verificaciones_davipay[0].referencia_pago='999';
+  await assert.rejects(run(true),/Avisos/);
+  h.state.verificaciones_davipay[0].referencia_pago='12345';
+  assert.equal(h.state.rpcs.length,0);
+  await assert.rejects(run(true),/persistencia/);
+  assert.equal((await run()).continuacion,true);
+  assert.deepEqual(await run(true),{estado:'finalizada',primera:true,avisoAceptado:true});
+  assert.equal((await run(true)).estado,'ya_finalizada');
+  assert.deepEqual(h.state.rpcs.map(x=>x.name),['conciliar_davipay','aprobar_venta_pago','descontar_stock_venta','cerrar_conciliacion_davipay']);
+  assert.equal(h.state.calls.filter(c=>c.url==='https://ntfy.sh/demo').length,1);
 });
 test('SC1 el retorno y webhook duplicados comparten la aprobación y el descuento',async()=>{
   const h=smartHarness();

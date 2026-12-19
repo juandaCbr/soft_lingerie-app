@@ -1,4 +1,4 @@
-// L4. Retirar bloques históricos sin cambiar el flujo activo.
+// Conciliación DaviPay. Registrar conflictos autenticados en SC1 sin aprobar por retorno ni sustituir identificadores.
 // L1. Usar notificaciones-venta desde el servidor. Mantener separadas las revisiones y las ventas.
 // SC1. Reservar una factura por intento público y notificar solo la primera aprobación verificada.
 // SC1. Indicar cobertura desde la venta autenticada sin exponer la ciudad.
@@ -33,6 +33,7 @@ type DB = ReturnType<typeof dbClient>;
 const json = (data:object,status=200) => Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
 const provider = 'davipay-smart';
 const pending = () => json({ok:false,status:'PENDING'},202);
+const review = () => json({ok:false,status:'REVIEW'},202);
 
 // La respuesta firmada identifica la transacción. El estado se lee por un canal independiente.
 async function reconcile(db:DB,config:SmartConfig,lookup:string,order?:string,notice?:NonNullable<ReturnType<typeof signedNotice>>,queued=false) {
@@ -42,25 +43,32 @@ async function reconcile(db:DB,config:SmartConfig,lookup:string,order?:string,no
   if (notice && (notice.invoice!==invoice || notice.tx!==evidence.transactionId || notice.amount!==evidence.amount.pesos)) {
     throw new VerificationError('notice');
   }
-  const {status,orderReference} = await persistObservation(db,evidence,order);
+  const {status,orderReference} = await persistObservation(db,evidence,order,queued && !!notice);
   // La RPC de aprobación sigue siendo la única que autoriza la primera notificación y el inventario.
   if (!config.test && status==='APPROVED') {
-    const result = await approveOrder(db,invoice).catch(()=>{throw new VerificationError('approval');});
-    if (result.primera) {
-      try {
-        const {data:sale,error}=await db.from('ventas_realizadas')
-          .select('monto_total,nombre_cliente,ciudad,detalle_compra').eq('referencia_pedido',orderReference).maybeSingle();
-        if (error || !sale) throw new VerificationError('notification');
-        await enviarNotificacionAdmin(mensajeVenta(sale));
-      }
-      catch { throw new VerificationError('notification'); }
-    }
-    if (result.stockPendiente) throw new VerificationError('stock');
+    await applyVerifiedOrder(db,invoice,orderReference);
   }
   return status;
 }
 
-async function persistObservation(db:DB,evidence:PaymentObservation,order?:string,reloaded=false):Promise<{status:PaymentObservation['outcome']['status'];orderReference:string}> {
+// Tanto el worker como la conciliación autorizada pasan por la misma RPC idempotente.
+export async function applyVerifiedOrder(db:DB,invoice:string,orderReference:string) {
+  const result = await approveOrder(db,invoice).catch(()=>{throw new VerificationError('approval');});
+  let avisoAceptado: boolean | null = null;
+  if (result.primera) {
+    try {
+      const {data:sale,error}=await db.from('ventas_realizadas')
+        .select('monto_total,nombre_cliente,ciudad,detalle_compra').eq('referencia_pedido',orderReference).maybeSingle();
+      if (error || !sale) throw new VerificationError('notification');
+      avisoAceptado = await enviarNotificacionAdmin(mensajeVenta(sale));
+    }
+    catch { throw new VerificationError('notification'); }
+  }
+  if (result.stockPendiente) throw new VerificationError('stock');
+  return {...result,avisoAceptado};
+}
+
+async function persistObservation(db:DB,evidence:PaymentObservation,order:string|undefined,signed:boolean,reloaded=false):Promise<{status:PaymentObservation['outcome']['status'];orderReference:string}> {
   const invoice = evidence.attemptReference;
   const {data:t,error} = await db.from('transacciones_pago')
     .select('referencia_pedido,referencia_intento,estado,version,monto_cop,id_externo,en_revision,metodo,ambiente,proveedor,comercio')
@@ -72,19 +80,32 @@ async function persistObservation(db:DB,evidence:PaymentObservation,order?:strin
   const decision = evaluateObservation({provider:t.proveedor,environment:t.ambiente,merchantId:t.comercio,
     attemptReference:t.referencia_intento,orderReference:t.referencia_pedido,method:'HOSTED',
     status:t.estado,transactionId:t.id_externo??undefined,amount:cop(Number(t.monto_cop))},evidence);
-  if (decision.type==='REVIEW') throw new VerificationError('conflict');
+  // Solo el aviso encolado contrastado con Apify puede registrar esta discrepancia.
+  // No bloquear una venta a partir de parámetros del navegador ni de un aviso antiguo.
+  const changed = decision.type==='REVIEW' && decision.reason==='TRANSACTION' &&
+    signed && t.ambiente==='live' && t.estado==='PENDING' && evidence.outcome.status==='APPROVED';
+  if (decision.type==='REVIEW' && !changed) throw new VerificationError('conflict');
   const orderReference = t.referencia_pedido;
   if (decision.type==='IGNORE') return {status:evidence.outcome.status,orderReference};
-  const outcome = decision.outcome;
+  const outcome = decision.type==='ACCEPT' ? decision.outcome : evidence.outcome;
   const saved = await db.rpc('registrar_evento_pago',{p_intento:invoice,p_version:t.version,
-    p_estado:outcome.status,p_externo:evidence.transactionId,p_revision:null,
+    p_estado:outcome.status,p_externo:evidence.transactionId,p_revision:changed?'TRANSACTION':null,
     p_motivo:outcome.status==='PENDING'?outcome.reason:null});
   // Si ganó el otro canal, evaluar la misma evidencia una vez más sin consultar de nuevo a DaviPay.
   if (saved.error?.message==='Versión desactualizada') {
     if (reloaded) throw new VerificationError('version');
-    return persistObservation(db,evidence,order,true);
+    return persistObservation(db,evidence,order,signed,true);
   }
   if (saved.error || !saved.data) throw new VerificationError('event_write');
+  if (changed) throw new VerificationError('attempt_review');
+  // SC1 también devuelve versión al registrar conflictos de unicidad.
+  if (outcome.status==='APPROVED') {
+    const {data:stored,error:readError}=await db.from('transacciones_pago')
+      .select('estado,id_externo,en_revision,version').eq('referencia_intento',invoice).maybeSingle();
+    if (readError || !stored) throw new VerificationError('attempt_read');
+    if (stored.en_revision || stored.estado!=='APPROVED' || stored.id_externo!==evidence.transactionId ||
+        stored.version!==saved.data) throw new VerificationError('attempt_review');
+  }
   return {status:outcome.status,orderReference};
 }
 
@@ -116,18 +137,26 @@ export async function smartRequest(req:Request,start:boolean) {
         try {
           const status = await reconcile(db,config,refPayco,reference);
           if (status==='APPROVED' && !config.test) return json({ok:true,status,test:false,localDelivery:esCiudadEnvioLocal(row.ciudad)});
-        } catch {
+        } catch (error) {
+          if (error instanceof VerificationError && ['attempt_review','conflict'].includes(error.reason)) return review();
           // Una consulta fallida no invalida un resultado persistido por el otro canal.
         }
       }
       // Un retorno antiguo nunca debe ofrecer un reintento sobre una reserva más reciente.
       const {data:last,error:readError} = await db.from('transacciones_pago')
-        .select('estado,id_externo,en_revision,metodo,ambiente,proveedor,comercio,monto_cop,referencia_pedido')
+        .select('id,estado,id_externo,en_revision,metodo,ambiente,proveedor,comercio,monto_cop,referencia_pedido')
         .eq('referencia_pedido',reference).order('id',{ascending:false}).limit(1).maybeSingle();
-      if (readError || !last || last.referencia_pedido!==reference || last.en_revision ||
+      if (readError || !last || last.referencia_pedido!==reference ||
           last.metodo!=='HOSTED' || last.ambiente!==config.environment || last.proveedor!==provider ||
-          last.comercio!==config.merchantId || Number(last.monto_cop)!==Number(row.monto_total) ||
-          !validPayco(last.id_externo)) return pending();
+          last.comercio!==config.merchantId || Number(last.monto_cop)!==Number(row.monto_total)) return pending();
+      if (last.en_revision) return review();
+      if (last.id && !config.test && process.env.DAVIPAY_QUEUE_ENABLED==='true') {
+        const queue = await db.from('verificaciones_davipay').select('estado').eq('intento_id',last.id)
+          .eq('estado','revision').limit(1).maybeSingle();
+        if (queue.error) return pending();
+        if (queue.data) return review();
+      }
+      if (!validPayco(last.id_externo)) return pending();
       if (last.estado==='APPROVED' && config.test) return json({ok:false,status:'APPROVED',test:true});
       if (last.estado==='DECLINED' || last.estado==='FAILED' || last.estado==='CANCELLED') {
         return json({ok:false,status:last.estado,test:config.test,retry:config.test || published,total:Number(last.monto_cop)});

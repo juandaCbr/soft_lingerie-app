@@ -1,4 +1,4 @@
-// L2. Verificar con Edge aislado que el retorno del SDK omite datos de envío.
+// Conciliación DaviPay. Verificar en Edge aislado que la revisión no reinicia el SDK ni vacía el carrito.
 // SC1. Verificar modo público en Edge con SDK simulado y sin pagos.
 // SC1. Comprobar entrega local sin ciudad en el retorno simulado de Edge.
 // SC1. Probar retorno y reintento en Edge con respuestas locales. Sin contactar a la tienda.
@@ -75,6 +75,14 @@ try {
   await page.getByText('Pago sin confirmar').waitFor();
   assert.equal(checks,5);
   assert.equal(await pay.count(),0);
+  status={ok:false,status:'REVIEW'};
+  await page.getByRole('button',{name:'Consultar estado'}).click();
+  await page.getByText('Tu pago está en revisión').waitFor();
+  await page.waitForTimeout(120);
+  assert.equal(checks,6);
+  assert.equal(await pay.count(),0);
+  assert.equal(await page.evaluate(()=>window.opens),2);
+  assert.equal(await page.evaluate(()=>Boolean(window.cleared)),false);
   status={ok:false,status:'DECLINED',test:false,retry:true,total:41000};
   await page.evaluate(()=>{window.destination+='&consulta=1';window.result()});
   await pay.click();

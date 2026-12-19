@@ -1,4 +1,4 @@
-// L4. Retirar bloques históricos sin cambiar el flujo activo.
+// Conciliación DaviPay. Consultar el estado firmado con Next.js sin recargar ni ofrecer cobros en revisión.
 // L2. Usar la referencia del pedido y el envío confirmado por el servidor incluso en reintentos.
 // L2. Consultar únicamente el estado firmado de Smart Checkout. No aprobar retornos antiguos.
 // SC1. Permitir reintentos reales solo al recibir un estado terminal verificado.
@@ -22,7 +22,8 @@ function GraciasContent() {
     const searchParams = useSearchParams();
     const referencia = searchParams.get('ref') || '---';
     const [esValledupar, setEsValledupar] = useState(false);
-    const [paymentState, setPaymentState] = useState<'checking' | 'approved' | 'pending' | 'failed' | 'test' | 'unknown'>('checking');
+    const [paymentState, setPaymentState] = useState<'checking' | 'approved' | 'pending' | 'failed' | 'test' | 'unknown' | 'review'>('checking');
+    const [consulta, actualizar] = useState(0);
 
     const [retry, setRetry] = useState<{query:string;total:number;live:boolean}|null>(null);
     const query = searchParams.toString();
@@ -49,6 +50,10 @@ function GraciasContent() {
                 });
                 const result = await response.json();
                 if (cancelled) return;
+                if (response.ok && result.status === 'REVIEW') {
+                    setPaymentState('review');
+                    return;
+                }
                 if (response.ok && result.ok === true) {
                     setEsValledupar(result.localDelivery === true);
                     setPaymentState('approved');
@@ -82,7 +87,7 @@ function GraciasContent() {
             void confirm();
         }, 0);
         return () => { cancelled = true; clearTimeout(timeout); controller.abort(); };
-    }, [query]);
+    }, [query, consulta]);
 
     const copiarReferencia = () => {
         if (typeof navigator !== 'undefined' && navigator.clipboard) {
@@ -95,15 +100,17 @@ function GraciasContent() {
         <main className="mx-auto min-h-screen max-w-xl px-6 py-20 text-center text-ink space-y-6">
             <h1 className="font-display text-3xl font-bold">{
                 paymentState === 'test' ? 'Prueba aprobada' :
+                paymentState === 'review' ? 'Tu pago está en revisión' :
                 paymentState === 'unknown' ? 'Pago sin confirmar' :
                 paymentState === 'failed' ? 'El pago no fue aprobado' : 'Estamos verificando tu pago'
             }</h1>
             <p>{paymentState === 'test' ? 'La prueba terminó sin aprobar una venta real. Conservamos tu carrito.' :
                 paymentState === 'failed' && retry?.query === query ? 'Conservamos tu carrito. Puedes volver a pagar este pedido.' :
-                'Conservamos tu carrito. Consulta el estado de tu pedido antes de intentar otro pago.'}</p>
+                paymentState === 'review' ? 'Estamos revisando la confirmación con DaviPay. No vuelvas a pagar. Conserva la referencia para consultar tu pedido.' :
+                'Conservamos tu carrito. No repitas el pago mientras verificamos el resultado.'}</p>
             {paymentState === 'failed' && retry?.query === query &&
                 <SmartCheckout live={retry.live} key={query} reference={referencia} total={retry.total}/>}
-            {paymentState === 'unknown' && <button className="underline" onClick={()=>window.location.reload()}>Volver a verificar</button>}
+            {paymentState === 'unknown' && <button className="underline" onClick={()=>actualizar(n=>n+1)}>Consultar estado</button>}
             <p>Referencia del pedido: {referencia}</p>
             <Link className="inline-block underline" href={`/rastreo?ref=${encodeURIComponent(referencia)}`}>Consultar mi pedido</Link>
         </main>

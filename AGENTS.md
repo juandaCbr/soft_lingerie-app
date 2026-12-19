@@ -1,4 +1,4 @@
-<!-- Posmigración. Reglas para trabajar en Soft Lingerie con Next.js, Supabase y DaviPay. Proteger datos históricos y respetar autorizaciones. -->
+<!-- Posmigración y fase 6 de correo. Reglas para trabajar con Next.js, Supabase, DaviPay y PM2. Proteger datos históricos y respetar autorizaciones. -->
 # AGENTS.md — Soft Lingerie
 
 Consulta solo las secciones necesarias del [manual técnico](README.md). Para pagos revisa [el flujo](README.md#pagos-davipay), [las reglas de pedidos](README.md#pedidos-e-inventario) y los requisitos SQL al inicio del manual.
@@ -29,6 +29,15 @@ Consulta solo las secciones necesarias del [manual técnico](README.md). Para pa
 - `descontar_stock_venta` bloquea la venta, llama a `descontar_stock_pedido` y marca `stock_descontado` en la misma transacción. Una línea fallida revierte todo el descuento. Reintentar con la marca activa nunca debe duplicarlo.
 - `producto_tallas.stock_talla` es la fuente de verdad. Aplica diferencias por talla y ejecuta `recalcular_stock_producto`. Evita reemplazos masivos y escrituras directas del agregado desde el formulario.
 - Usa `/api/admin/venta-marcar-pagada` y `/api/admin/venta-eliminar-pendiente`. Conserva el historial de intentos y la visibilidad de aprobaciones tardías en Realtime. Eliminar pedidos nunca repone stock.
+
+## Correos de pedidos
+
+- Consulta [operación y límites](README.md#correos-de-pedidos) y [pruebas locales](README.md#pruebas-locales). Los SQL de cola, administración y eventos ya están instalados. No repetirlos ni generar correos retroactivos.
+- Conserva el disparador transaccional `eventos_correo_venta` y la unicidad por venta y evento, con un solo despacho entre ambas modalidades. No envíes SMTP desde las rutas de pago, el panel de pedidos ni el disparador. Mantén separados los avisos internos de venta.
+- Usa `app/lib/mail-config.ts` y `modules/notifications/` en servidor para configuración, cola, renderizado y envío. Protege la API con `assertAdminSession` antes de obtener el cliente privilegiado. No expongas destinatarios, datos del pedido ni errores crudos en listados o registros.
+- Comprueba la cuota antes de reservar, valida el bloqueo al finalizar y conserva el historial. Una aceptación incierta o reserva vencida pasa a REVISION. No fuerces reenvíos. Mantén el aviso a 60 y la pausa a 80 en 24 horas.
+- Prueba localmente con datos ficticios y SMTP simulado. Cada envío real de prueba requiere autorización expresa, modo de prueba y destino fijado en servidor. Nunca uses pedidos reales para probar.
+- En CloudPanel conserva `npx pm2` por usuario y una sola instancia de `soft-lingerie-correo`. Verifica los tres procesos tras despliegues autorizados. No instales PM2 globalmente, cambies systemd, reinicies servicios ni intervengas en otros proyectos sin autorización expresa.
 
 ## Imágenes
 

@@ -1,9 +1,9 @@
-<!-- Posmigración. Guía de desarrollo y operación con Next.js, Supabase, DaviPay y PM2. Mantener secretos y respaldos fuera de Git. -->
+<!-- Posmigración y fase 6 de correo. Guía de operación con Next.js, Supabase, DaviPay, SMTP y PM2. Mantener secretos y respaldos fuera de Git. -->
 # Soft Lingerie
 
 Tienda de lencería de Valledupar, Colombia. Catálogo, carrito de invitados y usuarios, checkout, rastreo y administración. Interfaz en español colombiano y precios en COP.
 
-[Desarrollo](#desarrollo-local) · [Pagos](#pagos-davipay) · [Pedidos](#pedidos-e-inventario) · [Imágenes](#imágenes) · [Mantenimiento](#mantenimiento) · [Despliegue](#despliegue) · [Diagnóstico](#diagnóstico-de-pagos) · [Pruebas](#pruebas-locales)
+[Desarrollo](#desarrollo-local) · [Pagos](#pagos-davipay) · [Pedidos](#pedidos-e-inventario) · [Correos](#correos-de-pedidos) · [Imágenes](#imágenes) · [Mantenimiento](#mantenimiento) · [Despliegue](#despliegue) · [Diagnóstico](#diagnóstico-de-pagos) · [Pruebas](#pruebas-locales)
 
 **Estado del proyecto.** La migración a DaviPay y la limpieza de Wompi están integradas en `main`. Conserva `referencia_wompi` para pedidos históricos. No repitas el piloto, la apertura ni las migraciones instaladas. Confirma la versión del VPS por separado.
 
@@ -48,6 +48,63 @@ La lógica de pedidos vive en `modules/checkout` y las reglas comunes en `module
 - **Marcar como pagado** permite registrar un pago externo solo si el pendiente carece de intentos, incluso rechazados. **Retirar pedido pendiente** elimina los pedidos sin intentos y archiva los demás. Si luego se aprueba el pago, el pedido reaparece.
 - Crear o retirar un pendiente no modifica inventario. Al aprobar, `descontar_stock_venta` descuenta por talla una sola vez. Si falla, conserva la venta pagada y recupera el descuento pendiente sin cobrar otra vez. Los pedidos entregados se conservan.
 
+## Correos de pedidos
+
+**Fase 6 cerrada el 19 de diciembre de 2026.** Se desplegó `1b15016` y se habilitó el envío automático. Se validaron el panel autenticado y las cuatro vistas previas en producción. Una compra ficticia enviada desde el entorno local llegó a Recibidos en Gmail con SPF, DKIM y DMARC en PASS. El VPS autenticó por SMTP y el worker se mantuvo en línea durante la comprobación inicial.
+
+### Eventos y cola
+
+Supabase ya tiene instalados los SQL de [cola](scripts/sql/2026-12-18-notificaciones.sql), [administración](scripts/sql/2026-12-19-admin-correo.sql) y [eventos](scripts/sql/2026-12-19-eventos-correo.sql). **No volver a ejecutarlos.** El disparador `eventos_correo_venta` en `ventas_realizadas` llama a `encolar_eventos_venta()` dentro de la transacción. Solo procesa cambios nuevos de pedidos aprobados. El VPS genera HTML y texto con [React Email](modules/notifications/templates.tsx) y envía por Nodemailer después de reservar cada mensaje.
+
+| Evento | Cuándo se encola | Plantilla |
+|---|---|---|
+| Compra confirmada | Primera aprobación manual o automática del servidor, aunque el stock requiera reintento | `compra_v1` |
+| Despacho nacional | Cambio a ENVIADO con transportadora y guía | `despacho_nacional_v1` |
+| Despacho local | Cambio a ENVIADO con Domicilio Local en Valledupar, sin mostrar la guía interna | `despacho_local_v1` |
+| Entrega | Cambio confirmado a ENTREGADO | `entrega_v1` |
+
+Hay un solo correo por venta y evento. Ambos despachos comparten la misma restricción. Se respeta el orden por venta. Eliminar una venta conserva el historial y el siguiente ciclo de reserva cancela los pendientes sin venta.
+
+### Administración y diagnóstico
+
+En **Administración → Correos de pedidos** (`/admin/notificaciones`) consulta el historial por estado y tipo, revisa la cuota y configura asunto, prioridad e intentos. La prioridad 1 se atiende primero. Desactivar un tipo omite eventos nuevos y pausa sus pendientes, lo que puede bloquear eventos posteriores del mismo pedido. La vista previa usa datos ficticios y el asunto guardado.
+
+- **ENVIADO** indica aceptación SMTP. Para confirmar recepción hace falta verificar el buzón.
+- **REINTENTO** programa fallos temporales tras 1, 5, 15 y 60 minutos, hasta cinco intentos en total por defecto. **FALLIDO** permite una reactivación manual si la venta existe, el tipo está activo y ningún evento posterior está enviado, en proceso o en revisión. Se conserva el contador de intentos.
+- **REVISION** indica aceptación incierta o reserva vencida tras dos minutos. Bloquea los siguientes eventos de esa venta. Verifica con el proveedor antes de intervenir para evitar duplicados.
+- El [worker](scripts/notifications-worker.ts) avisa por ntfy con Pushover como respaldo ante errores y umbrales de consumo. El control de repetición de alertas se reinicia con el proceso. La cuota persiste en Supabase.
+
+### Configuración privada y límites
+
+Consulta [mail-config.ts](app/lib/mail-config.ts). En el `.env` del servidor configura `MAIL_HOST=smtp.hostinger.com`, `MAIL_PORT=465`, `MAIL_ENCRYPTION=ssl` (TLS inmediato), `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS` igual al usuario y `MAIL_FROM_NAME`. No publiques credenciales ni uses prefijos públicos.
+
+| Entorno | EMAIL_ENABLED | EMAIL_TEST_MODE | Comportamiento |
+|---|---|---|---|
+| Local por defecto | false | true | Sin envíos. El worker termina en pausa. |
+| Prueba autorizada | true | true | Solo ejemplo confirmado en el panel al buzón privado `EMAIL_TEST_ADDRESS`. El worker no procesa la cola. |
+| Producción activa | true | false | Una instancia procesa la cola real. El envío de pruebas queda bloqueado. |
+
+Hostinger Free Business permite 100 envíos por buzón en 24 horas. La aplicación avisa a 60 (`EMAIL_WARNING_LIMIT`) y pausa a 80 (`EMAIL_DAILY_LIMIT`) sin gastar intentos. Cuenta aceptaciones registradas y reservas de prueba, incluso fallidas, en una ventana móvil de 24 horas. Las pruebas se limitan a una por minuto y no aparecen en el historial de pedidos. El correo manual y las aceptaciones inciertas quedan fuera del contador. Revisa el consumo del buzón y la transferencia en Supabase Billing → Usage.
+
+### Operación en CloudPanel
+
+Usa la cuenta `soft-lingerie` y `npx pm2` desde `~/htdocs/soft-lingerie.com`. Conserva la separación por usuario entre proyectos. El proceso `soft-lingerie-correo` ejecuta [notifications-worker.sh](scripts/notifications-worker.sh) con Bash y el [perfil de tsx](scripts/tsconfig.notifications.json). Procesa hasta cinco mensajes por lote (`EMAIL_BATCH_SIZE=5`) y espera 60 segundos entre ciclos (`EMAIL_INTERVAL_SECONDS=60`).
+
+1. Comprueba `npx pm2 list` y el historial del panel. El indicador del panel refleja la configuración de Next.js. Verifica por separado que exista una sola instancia del worker y que no acumule reinicios o errores.
+2. Para pausar con autorización, ejecuta `npx pm2 stop soft-lingerie-correo`. El disparador seguirá encolando. Cambiar el archivo de entorno por sí solo no detiene un proceso en ejecución.
+3. Antes de reanudar, revisa los pendientes y el modo de envío. Con autorización, usa `npx pm2 restart soft-lingerie-correo --update-env` si el proceso ya está registrado. Solo si falta, utiliza el comando de alta siguiente. Tras verificar estabilidad y los tres procesos, guarda la lista con `npx pm2 save`.
+
+```bash
+npx pm2 start scripts/notifications-worker.sh --name soft-lingerie-correo \
+  --interpreter bash --instances 1 --restart-delay 60000 \
+  --kill-timeout 100000 --stop-exit-codes 0
+```
+
+**Seguimiento tras el cierre**
+
+- En el primer pedido real, comprobar que aparece un único correo por evento y que llega a ENVIADO. No crear pedidos ni repetir cobros para probarlo.
+- La lista de PM2 quedó guardada. Al cierre, `pm2-soft-lingerie.service` estaba habilitado pero inactivo y PM2 se ejecutaba desde una sesión de usuario. La unidad depende de la caché de `npx`. En el próximo reinicio programado, comprobar `systemctl status pm2-soft-lingerie --no-pager` y los tres procesos. La restauración automática sigue sin verificarse. No reiniciar el VPS para esta comprobación.
+
 ## Imágenes
 
 Las fotos nuevas se guardan en disco y Supabase conserva las referencias en `productos.imagenes_locales`. En producción, `UPLOAD_DIR` debe ser una ruta absoluta y persistente fuera del repositorio. Si falla el alta, recupera el borrador oculto desde edición.
@@ -60,7 +117,7 @@ Las fotos nuevas se guardan en disco y Supabase conserva las referencias en `pro
 
 Desde `/admin`, **Modo mantenimiento** pausa o reabre la tienda con autorización, sin recompilar ni reiniciar PM2. Para ver el diseño sin pausar, abre `/mantenimiento?vista=previa`.
 
-La pausa redirige la navegación pública, incluidos rastreo y `/gracias`, y bloquea pedidos y sesiones nuevas. Conserva carrito y stock. Administración, imágenes y confirmaciones anteriores siguen disponibles. **Mantén ambos procesos PM2 activos.**
+La pausa redirige la navegación pública, incluidos rastreo y `/gracias`, y bloquea pedidos y sesiones nuevas. Conserva carrito y stock. Administración, imágenes y confirmaciones anteriores siguen disponibles. **Mantén los tres procesos PM2 activos.** El mantenimiento de la tienda no pausa el correo.
 
 Comprueba en una ventana privada que `/checkout` redirija a `/mantenimiento`. Al reabrir, prueba inicio, carrito y checkout sin pagar. Las pestañas abiertas consultan cada 15 segundos y al recuperar el foco. Si falta configuración, revisa `configuracion_sitio` antes de dar la pausa por activa.
 
@@ -75,7 +132,7 @@ cd ~/htdocs
 
 El script compara con GitHub, compila un clon si hay cambios, conserva `.env` y `uploads`, activa la versión y comprueba PM2. Si falla la activación, intenta restaurar la versión anterior. El SQL se gestiona por separado. Conserva los respaldos privados en `~/htdocs/soft-backup-*` y vigila el espacio libre.
 
-Comprueba la versión instalada y confirma que `soft-lingerie` y `soft-lingerie-davipay` estén en línea.
+Comprueba la versión instalada y confirma que `soft-lingerie`, `soft-lingerie-davipay` y `soft-lingerie-correo` estén en línea. Verifica si el script externo reinició el worker de correo antes de dar por cargados cambios en su código o entorno.
 
 ```bash
 cd ~/htdocs/soft-lingerie.com
@@ -123,6 +180,17 @@ node node_modules/eslint/bin/eslint.js modules/payments tests/payments
 - **Base temporal.** Instala PGlite según [la prueba de inventario](scripts/stock-migration.test.cjs) y ejecuta `node --test scripts/stock-migration.test.cjs tests/payments/history.test.cjs scripts/maintenance-migration.test.cjs`.
 - **Simulador.** En Windows con PostgreSQL 17, Next detenido y puerto 3000 libre, ejecuta `node scripts/davipay-local.mjs` y abre [el checkout local](http://127.0.0.1:3000/checkout). Usa `--check --browser-check` para automatizar el recorrido. Nunca cargues datos de prueba en Supabase.
 - **Pruebas específicas.** `node --test tests/payments/postgres-concurrency.test.mjs` requiere PostgreSQL 17 temporal. `node tests/payments/preview/smart-checkout.mjs` usa Edge sin red y Playwright Core en `%TEMP%/soft-checkout-preview`.
+
+Para correo, usa una sesión de PowerShell sin variables de producción. Las pruebas usan datos ficticios, PostgreSQL 17 temporal y Edge sin red con Playwright Core en la ubicación anterior.
+
+```powershell
+$env:TSX_TSCONFIG_PATH="$PWD/scripts/tsconfig.notifications.json"
+node --import tsx --test tests/notifications/admin.test.ts tests/notifications/templates.test.ts tests/notifications/processor.test.ts
+node --import tsx tests/notifications/preview.mjs
+node tests/notifications/panel.mjs
+Remove-Item Env:TSX_TSCONFIG_PATH
+node --test --test-concurrency=1 tests/notifications/queue.test.mjs tests/payments/postgres-concurrency.test.mjs
+```
 
 ## Mejoras por evaluar
 

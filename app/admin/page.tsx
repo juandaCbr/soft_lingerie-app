@@ -1,3 +1,4 @@
+// Fase 5. Acceso a los correos desde el panel de Next. La API valida el perfil administrativo.
 "use client";
 
 import { useEffect, useState } from 'react';
@@ -7,6 +8,7 @@ import { MaintenanceControl } from '@/components/admin/MaintenanceControl';
 import {
   PlusCircle,
   ShoppingBag,
+  Mail,
   PackageOpen,
   BarChart3,
   TrendingUp,
@@ -23,7 +25,7 @@ interface Venta {
   fecha: string;
   monto_total: number;
   estado_pago: string;
-  detalle_compra: any[];
+  detalle_compra: { nombre?: string; quantity?: number }[];
 }
 
 export default function AdminDashboard() {
@@ -35,9 +37,64 @@ export default function AdminDashboard() {
     productoEstrella: "Cargando...",
     ventasHoy: 0
   });
-  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    async function obtenerYCalcularEstadisticas() {
+      try {
+        // Consulta exclusiva de transacciones aprobadas para integridad de metricas
+        const { data: ventas, error } = await supabase
+          .from('ventas_realizadas')
+          .select('*')
+          .eq('estado_pago', 'APROBADO');
+
+        if (error) throw error;
+
+        if (ventas) {
+          const ahora = new Date();
+          const unaSemanaAtras = new Date();
+          unaSemanaAtras.setDate(ahora.getDate() - 7);
+          const unMesAtras = new Date();
+          unMesAtras.setDate(ahora.getDate() - 30);
+          const hoy = new Date();
+          hoy.setHours(0, 0, 0, 0);
+
+          let sumaSemana = 0;
+          let sumaMes = 0;
+          let sumaHoy = 0;
+          const conteoProductos: { [key: string]: number } = {};
+
+          ventas.forEach((venta: Venta) => {
+            const fechaVenta = new Date(venta.fecha);
+            const monto = Number(venta.monto_total);
+
+            if (fechaVenta >= unaSemanaAtras) sumaSemana += monto;
+            if (fechaVenta >= unMesAtras) sumaMes += monto;
+            if (fechaVenta >= hoy) sumaHoy += monto;
+
+            if (Array.isArray(venta.detalle_compra)) {
+              venta.detalle_compra.forEach(item => {
+                const nombre = item.nombre || "S/N";
+                conteoProductos[nombre] = (conteoProductos[nombre] || 0) + (item.quantity || 1);
+              });
+            }
+          });
+
+          const productoMasVendido = Object.entries(conteoProductos).sort((a, b) => b[1] - a[1])[0]?.[0] || "N/A";
+
+          setStats({
+            totalSemana: sumaSemana,
+            totalMes: sumaMes,
+            totalPedidos: ventas.length,
+            ticketPromedio: ventas.length > 0 ? (sumaMes / (ventas.filter((v: Venta) => new Date(v.fecha) >= unMesAtras).length || 1)) : 0,
+            productoEstrella: productoMasVendido,
+            ventasHoy: sumaHoy
+          });
+        }
+      } catch (error) {
+        console.error("Error en el procesamiento de datos:", error);
+      }
+    }
+
     obtenerYCalcularEstadisticas();
 
     // Configuracion de escucha en tiempo real para la tabla ventas_realizadas
@@ -57,64 +114,6 @@ export default function AdminDashboard() {
       supabase.removeChannel(canalVentas);
     };
   }, []);
-
-  const obtenerYCalcularEstadisticas = async () => {
-    try {
-      // Consulta exclusiva de transacciones aprobadas para integridad de metricas
-      const { data: ventas, error } = await supabase
-        .from('ventas_realizadas')
-        .select('*')
-        .eq('estado_pago', 'APROBADO');
-
-      if (error) throw error;
-
-      if (ventas) {
-        const ahora = new Date();
-        const unaSemanaAtras = new Date();
-        unaSemanaAtras.setDate(ahora.getDate() - 7);
-        const unMesAtras = new Date();
-        unMesAtras.setDate(ahora.getDate() - 30);
-        const hoy = new Date();
-        hoy.setHours(0, 0, 0, 0);
-
-        let sumaSemana = 0;
-        let sumaMes = 0;
-        let sumaHoy = 0;
-        let conteoProductos: { [key: string]: number } = {};
-
-        ventas.forEach((venta: Venta) => {
-          const fechaVenta = new Date(venta.fecha);
-          const monto = Number(venta.monto_total);
-
-          if (fechaVenta >= unaSemanaAtras) sumaSemana += monto;
-          if (fechaVenta >= unMesAtras) sumaMes += monto;
-          if (fechaVenta >= hoy) sumaHoy += monto;
-
-          if (Array.isArray(venta.detalle_compra)) {
-            venta.detalle_compra.forEach(item => {
-              const nombre = item.nombre || "S/N";
-              conteoProductos[nombre] = (conteoProductos[nombre] || 0) + (item.quantity || 1);
-            });
-          }
-        });
-
-        const productoMasVendido = Object.entries(conteoProductos).sort((a, b) => b[1] - a[1])[0]?.[0] || "N/A";
-
-        setStats({
-          totalSemana: sumaSemana,
-          totalMes: sumaMes,
-          totalPedidos: ventas.length,
-          ticketPromedio: ventas.length > 0 ? (sumaMes / (ventas.filter((v: any) => new Date(v.fecha) >= unMesAtras).length || 1)) : 0,
-          productoEstrella: productoMasVendido,
-          ventasHoy: sumaHoy
-        });
-      }
-    } catch (error) {
-      console.error("Error en el procesamiento de datos:", error);
-    } finally {
-      setLoading(false);
-    }
-  };
 
   return (
     <div className="min-h-screen bg-[#fdf8f6] p-4 md:p-10 text-[#4a1d44]">
@@ -177,6 +176,13 @@ export default function AdminDashboard() {
             <p className="text-xs text-[#4a1d44]/60">Sube fotos y precios al catalogo.</p>
           </Link>
 
+          <Link href="/admin/notificaciones" className="group bg-white p-8 rounded-[2rem] border border-[#4a1d44]/5 hover:border-[#4a1d44]/30 transition-all flex flex-col items-center text-center">
+            <div className="w-16 h-16 bg-[#fdf8f6] rounded-2xl flex items-center justify-center text-[#4a1d44] mb-6 group-hover:scale-110 transition-transform">
+              <Mail size={32} strokeWidth={1.5} />
+            </div>
+            <h2 className="text-xl font-bold text-[#4a1d44] mb-2">Correos de pedidos</h2>
+            <p className="text-xs text-[#4a1d44]/60">Consulta envíos, cuota y plantillas.</p>
+          </Link>
           <Link href="/admin/pedidos" className="group bg-white p-8 rounded-[2rem] border border-[#4a1d44]/5 hover:border-[#4a1d44]/30 transition-all flex flex-col items-center text-center">
             <div className="w-16 h-16 bg-[#fdf8f6] rounded-2xl flex items-center justify-center text-[#4a1d44] mb-6 group-hover:scale-110 transition-transform">
               <ShoppingBag size={32} strokeWidth={1.5} />

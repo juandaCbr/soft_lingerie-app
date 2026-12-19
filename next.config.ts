@@ -1,3 +1,4 @@
+// Fase 5. Next.js usa el renderizador de correo nativo de Node en la API privada. Preservar rutas de imágenes.
 import type { NextConfig } from 'next';
 
 /**
@@ -45,6 +46,7 @@ if (process.env.NEXT_PUBLIC_SITE_URL) {
 }
 
 const nextConfig: NextConfig = {
+  serverExternalPackages: ['@react-email/render'],
   // Solo para `npm run dev`: permite abrir el servidor de desarrollo desde el celular en la misma
   // red Wi-Fi (http://<IP-del-PC>:3000). No tiene efecto en el build ni en producción.
   allowedDevOrigins: ['192.168.0.198', '192.168.*.*'],

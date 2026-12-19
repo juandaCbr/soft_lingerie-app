@@ -1,4 +1,4 @@
-﻿// Fase 1. Verifica la cola SQL con PostgreSQL 17 temporal en Windows. Solo datos ficticios y localhost.
+// Fase 5. Verifica cola y administración en PostgreSQL 17 temporal. Solo datos ficticios y localhost.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, execFile } from 'node:child_process';
@@ -19,7 +19,7 @@ async function freePort() {
   return String(port);
 }
 
-test('PostgreSQL temporal: cola de correo', async t => {
+test('PostgreSQL temporal: cola de correo', async () => {
   const port = await freePort();
   const base = realpathSync(tmpdir());
   const root = mkdtempSync(join(base, 'soft-mail-'));
@@ -51,9 +51,13 @@ test('PostgreSQL temporal: cola de correo', async t => {
     ctl('start', '-l', join(root, 'server.log'), '-o', '-h ' + host + ' -p ' + port);
     await query('create role anon; create role authenticated; create role service_role bypassrls; create table ventas_realizadas(id uuid primary key);');
     await query(readFileSync('scripts/sql/2026-12-18-notificaciones.sql','utf8'));
+    await query(readFileSync('scripts/sql/2026-12-19-admin-correo.sql','utf8'));
     const server = sql => query('set role service_role; ' + sql);
     const reserve = 'select tipo_id from reservar_notificacion()';
     for (const role of ['anon','authenticated']) {
+      for (const rpc of ['reintentar_correo(1)','reservar_prueba_correo(80)','consumo_correo()']) {
+        await assert.rejects(query('set role '+role+'; select '+rpc), /permission denied/);
+      }
       await assert.rejects(query('set role '+role+'; '+reserve), /permission denied/);
       await assert.rejects(query('set role '+role+'; select * from notificaciones_cola'), /permission denied/);
     }
@@ -90,10 +94,30 @@ test('PostgreSQL temporal: cola de correo', async t => {
     assert.equal(await server('select estado from notificaciones_cola where tipo_id=1'),'FALLIDO');
     assert.equal(await server(reserve),'3');
     assert.equal(await finish(3,'ENVIADO'),'t');
+    assert.equal(await server('select consumo_correo()'),'1');
+    assert.equal(await server('select reservar_prueba_correo(1)'),'f');
+    const slot = () => server('select reservar_prueba_correo(80)');
+    assert.deepEqual((await Promise.all([slot(),slot()])).sort(),['f','t']);
+    assert.equal(await server('select consumo_correo()'),'2');
+    await query("update notificaciones_pruebas set reservada_en=now()-interval '25 hours'");
+    assert.equal(await server('select consumo_correo()'),'1');
+    assert.equal(await server('select bool_or(reintentar_correo(id)) from notificaciones_cola'),'f');
+    await server('update notificacion_tipos set prioridad=4,max_intentos=2 where id=1');
+    await assert.rejects(server("update notificacion_tipos set codigo='OTRO' where id=1"), /permission denied/);
     await enqueue(a,'PEDIDO_ENTREGADO');
     await query('delete from ventas_realizadas');
     assert.equal(await server(reserve),'');
     assert.equal(await server("select string_agg(estado::text,',' order by id) from notificaciones_cola where venta_id is null"),'FALLIDO,ENVIADO,REVISION,CANCELADO');
+    const sale = await query('insert into ventas_realizadas values(gen_random_uuid()) returning id');
+    const id = await enqueue(sale,'COMPRA_CONFIRMADA');
+    assert.equal(await server(reserve),'1');
+    const fail = () => server("select finalizar_notificacion(id,bloqueo_id,'PERMANENTE') from notificaciones_cola where id="+id);
+    assert.equal(await fail(),'t');
+    const retry = () => server('select reintentar_correo('+id+')');
+    assert.deepEqual((await Promise.all([retry(),retry()])).sort(),['f','t']);
+    assert.equal(await server(reserve),'1');
+    assert.equal(await fail(),'t');
+    assert.equal(await retry(),'f');
   } finally {
     if (starting) ctl('stop', '-m', 'fast');
     // Solo retirar el directorio único de esta ejecución una vez detenido el servidor.

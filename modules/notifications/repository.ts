@@ -1,4 +1,4 @@
-// Fase 2. Acceso privado a la cola de Supabase mediante RPC. Fallar cerrado sin divulgar respuestas.
+// Fase 5. Cola y consumo móvil con pruebas incluidas vía RPC de Supabase. Fallar cerrado.
 import 'server-only';
 import { createClient } from '@supabase/supabase-js';
 import type { Job, Queue } from './processor';
@@ -12,11 +12,9 @@ export function mailQueue(): Queue {
     { auth: { persistSession: false, autoRefreshToken: false } });
   return {
     async usage() {
-      const since = new Date(Date.now() - 86_400_000).toISOString();
-      const { count, error } = await db.from('notificaciones_cola')
-        .select('id', { count: 'exact', head: true }).gte('enviado_en', since);
-      if (error || count === null) throw Error('Cuota desconocida');
-      return count;
+      const { data, error } = await db.rpc('consumo_correo');
+      if (error || !Number.isSafeInteger(data) || data < 0) throw Error('Cuota desconocida');
+      return data;
     },
     async reserve() {
       const { data, error } = await db.rpc('reservar_notificacion')

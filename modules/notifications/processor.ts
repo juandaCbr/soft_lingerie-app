@@ -1,4 +1,4 @@
-// Fase 2. Coordina un worker secuencial con repositorio y SMTP inyectados. Nunca repetir una aceptación incierta.
+// Fase 5. Procesar secuencialmente y devolver consumo para alertas. No repetir aceptaciones inciertas.
 import { mailbox, type MailConfig } from '@/app/lib/mail-config';
 
 export type Job = {
@@ -20,6 +20,7 @@ export async function processBatch(config: MailConfig, queue: Queue, render: Ren
   if (config.test) return;
   // Un solo proceso PM2. Releer la ventana persistente al iniciar cada lote y tras reinicios.
   let used = await queue.usage();
+  let failures = 0;
   for (let i = 0; i < config.batch && used < config.limit && !signal?.aborted; i++) {
     const job = await queue.reserve();
     if (!job) break;
@@ -30,6 +31,7 @@ export async function processBatch(config: MailConfig, queue: Queue, render: Ren
         body = await render(job);
       } catch {
         await queue.finish(job, { status: 'TEMPORAL' });
+        failures++;
         continue;
       }
       try {
@@ -41,6 +43,8 @@ export async function processBatch(config: MailConfig, queue: Queue, render: Ren
     // Si falla la escritura, detener el lote y dejar que venza la reserva.
     await queue.finish(job, result);
     if (result.status === 'ENVIADO') used++;
+    else failures++;
     if (result.status === 'INCIERTO') break;
   }
+  return { used, failures };
 }

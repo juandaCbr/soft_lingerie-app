@@ -1,7 +1,12 @@
-<!-- Plan temporal de correos posmigración. Guía de continuidad para Next.js, Supabase, PM2 y Hostinger. Fase 1 local. Sin secretos ni permisos de ejecución. -->
+<!-- Plan temporal de correos posmigración. Guía de continuidad para Next.js, Supabase, PM2 y Hostinger. Fase 2 local. Sin secretos ni permisos de ejecución. -->
 # Soft Lingerie · Correos de pedidos
 
-**Último avance · 18 dic 2026.** Fase 1 terminada en local. Pendiente autorización para la fase 2 local. Sin cambios en Supabase, tienda ni SMTP.
+**Último avance · 19 dic 2026.** Fase 1 publicada en la rama `feature/notificaciones-correo` (fe122c0). Fase 2 terminada solo en local, sin commit ni push. Pendiente autorización para la fase 3. Sin cambios en Supabase, PM2 ni producción. Sin envíos reales.
+
+- `app/lib/mail-config.ts` valida el entorno privado. `modules/notifications/` separa repositorio, procesador y SMTP. Nodemailer y sus tipos declarados en package.json y package-lock.json.
+- `scripts/notifications-worker.ts` y `.sh` para una sola instancia PM2. El worker termina sin consultar la cola si está desactivado, en pruebas o sin renderizador. Conectar las plantillas en fase 3. No iniciar en PM2 todavía.
+- Se cuentan aceptaciones confirmadas en las últimas 24 h por `enviado_en` al iniciar cada lote y se actualiza el consumo en memoria antes de reservar otro mensaje. Los casos inciertos pasan a revisión y detienen el lote. El conteo excluye esos casos y los envíos manuales. Verificar consumo del buzón antes de activar.
+- Pruebas locales con SMTP y repositorio simulados, 5/5 aprobadas. Cubren aislamiento, configuración, cuota, reinicio, errores y cierre fallido. TypeScript sin emisión y ESLint de los archivos TS afectados pasaron. En PowerShell usar `$env:NODE_PATH="$PWD/node_modules/next/dist/compiled"; node --conditions=react-server --import tsx --test tests/notifications/processor.test.ts`. Pendiente validar integración PostgREST y SMTP real con autorización.
 
 - `scripts/sql/2026-12-18-notificaciones.sql` prepara tablas, cuatro tipos, índices, RLS y RPC de servidor. UUID verificado en `scripts/sql/instalacion/SC1-supabase.sql`. Confirmar el esquema remoto antes de instalar en fase 6.
 - `node --test tests/notifications/queue.test.mjs` pasó en PostgreSQL 17 temporal (1/1). Verificó permisos, duplicados concurrentes, despacho único, reservas simultáneas, orden, vencimiento, reintentos e historial al borrar la venta.
@@ -17,7 +22,7 @@
 ## Fases y criterios de cierre
 
 - [x] **1 · Cola SQL local.** Tipo de venta y rutas revisados. SQL preparado y probado en PostgreSQL temporal. Sin instalar en Supabase.
-- [ ] **2 · Configuración y procesamiento.** Centralizar validación en `app/lib/mail-config.ts` solo servidor. Separar repositorio, SMTP con Nodemailer y procesador en `modules/notifications/`. Crear worker independiente para PM2. Probar con SMTP simulado, incluidos cuota, fallos y reinicios.
+- [x] **2 · Configuración y procesamiento.** Configuración, repositorio, SMTP, procesador y worker independientes preparados y probados localmente con simulaciones.
 - [ ] **3 · Cuatro plantillas.** Crear componentes compartidos en React Email, HTML responsive y alternativa de texto plano. Verificar vistas móvil y escritorio con datos ficticios, imágenes bloqueadas y enlaces válidos.
 - [ ] **4 · Eventos.** Encolar en la misma transacción del cambio de estado, sin llamadas SMTP. Cubrir pagos automáticos y manuales, ambos despachos y entrega. Probar avisos repetidos, aprobaciones tardías y cambios de estado. Ejecutar regresión de pagos e inventario.
 - [ ] **5 · Administración.** Historial, filtros, reintento controlado, configuración por tipo, consumo y alertas ntfy/Pushover. Vista previa móvil/escritorio sin envío y prueba explícita al buzón autorizado. Verificar sesión y `perfiles.es_admin` en cada API. Reutilizar paginación administrativa.

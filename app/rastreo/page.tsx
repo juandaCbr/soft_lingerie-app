@@ -1,4 +1,4 @@
-// L4. Retirar bloques históricos sin cambiar el flujo activo.
+// Fase 7.5. Buscar pedidos en Supabase y delegar el rastreo por FK sin exponer errores ni interpolar guías libres.
 // L3. Usar ambas referencias de Supabase en todas las búsquedas sin alterar el historial.
 // SC1. Consultar correos con igualdad y sin comodines. No registrar direcciones del comprador.
 // SC1. Proyectar solo datos de seguimiento. Conservar búsquedas históricas sin interpolar filtros del cliente.
@@ -10,11 +10,11 @@
 import { useState, useEffect, useRef, Suspense, useCallback } from 'react';
 import { camposRastreo, referenciaPedido } from '@/app/lib/referencia-pedido';
 import { supabase } from '@/app/lib/supabase';
-import { Search, Package, Truck, CheckCircle2, ArrowRight, Loader2, MapPin, Bike, Copy, Mail, MessageCircle, RotateCcw, X } from 'lucide-react';
+import { Search, Package, Truck, CheckCircle2, Loader2, Mail, MessageCircle, RotateCcw, X } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import toast from 'react-hot-toast';
-import { CHECKOUT_ENVIO, esCiudadEnvioLocal } from '@/app/lib/checkout-config';
+import { RastreoDespacho } from '@/components/RastreoDespacho';
+import { guiaNacional } from '@/modules/transportadoras/despacho';
 import { HomeCloudBank } from '@/components/home/HomeCloud';
 import { CieloRosa } from '@/components/ui/CieloRosa';
 import { contactWhatsAppHref } from '@/app/lib/contacto';
@@ -29,7 +29,7 @@ const FORMAS_DE_BUSCAR = [
 function RastreoContent() {
   const [busqueda, setBusqueda] = useState('');
   type Pedido = {id:string|number; referencia_pedido?:string|null; referencia_wompi?:string|null; ciudad:string;
-    estado_pago:string; estado_logistico:string; empresa_envio:string; numero_guia:string;
+    estado_pago:string; estado_logistico:string; empresa_envio:string|null; numero_guia:string|null; transportadora_id:number|null;
     detalle_compra?: {nombre:string;quantity:number;es_envio?:boolean;talla?:{nombre:string}}[]};
   const [pedido, setPedido] = useState<Pedido|null>(null);
   const [loading, setLoading] = useState(false);
@@ -44,11 +44,16 @@ function RastreoContent() {
     setPedido(null);
 
     const queryTerm = termino.trim();
-    if (!/^[a-zA-Z0-9@._+ -]{3,150}$/.test(queryTerm)) {
+    const terminoHistorico = /^[a-zA-Z0-9@._+ -]{3,150}$/.test(queryTerm);
+    if (queryTerm.length < 3 || (!terminoHistorico && !guiaNacional(queryTerm)) ||
+        (!queryTerm.includes('@') && /^DOMICILIO-/i.test(queryTerm))) {
       setError('Verifica la referencia, guía o correo.'); setLoading(false); return;
     }
 
     const realizarBusqueda = async (t: string) => {
+      // Para guías de otros formatos usar igualdad directa, nunca interpolación en el filtro histórico.
+      if (!terminoHistorico) return supabase.from('ventas_realizadas').select(camposRastreo)
+        .eq('numero_guia',t).order('fecha',{ ascending:false });
       if (/^SOFT-\d{13}-[a-zA-Z0-9-]{1,64}$/.test(t)) {
         const result = await supabase.from('ventas_realizadas')
           .select(camposRastreo)
@@ -83,8 +88,7 @@ function RastreoContent() {
       } else {
         setError('No encontramos ningún pedido con esos datos. Verifica que la referencia, el correo o el número de guía sean correctos.');
       }
-    } catch (err) {
-      console.error("Error global en búsqueda:", err);
+    } catch {
       setError('Hubo un error al buscar el pedido. Intenta de nuevo más tarde.');
     } finally {
       setLoading(false);
@@ -110,10 +114,6 @@ function RastreoContent() {
     return () => { supabase.removeChannel(canalRastreo); };
   }, [pedido?.id]);
 
-  const copiarGuia = (guia: string) => {
-    navigator.clipboard.writeText(guia);
-    toast.success("Número de guía copiado");
-  };
 
   /** Limpia la consulta y el resultado, y devuelve el foco al buscador para empezar de nuevo. */
   const resetear = () => {
@@ -129,13 +129,6 @@ function RastreoContent() {
     return 33;
   };
 
-  const getLinkTransportadora = (empresa: string) => {
-    if (empresa === 'Interrapidisimo') return `https://www.interrapidisimo.com/sigue-tu-envio/`;
-    if (empresa === 'Servientrega') return `https://www.servientrega.com/wps/portal/Colombia/transaccional/rastreo-envios`;
-    if (empresa === 'Envía' || empresa === 'Envia') return `https://envia.co/`;
-    if (empresa === 'Coordinadora') return `https://www.coordinadora.com/portafolio-de-servicios/servicios-en-linea/rastreo-de-guias/`;
-    return '#';
-  };
 
   return (
     <main className="min-h-screen bg-cream pb-20 font-display text-ink">
@@ -226,37 +219,7 @@ function RastreoContent() {
 
             {pedido.estado_logistico === 'ENVIADO' && (
               <div className="mb-8 rounded-[1.75rem] bg-cream p-6 md:p-8">
-                {esCiudadEnvioLocal(pedido.ciudad ?? '') ? (
-                  <div className="flex items-center gap-5">
-                    <div className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-white text-ink shadow-sm"><Bike size={28} /></div>
-                    <div>
-                      <p className="mb-1 text-sm font-semibold text-brand-dark">Envío local</p>
-                      <p className="text-[15px] font-medium leading-relaxed text-ink">
-                        ¡Buenas noticias! En breve un domiciliario llevará tu pedido directamente a tu puerta en {CHECKOUT_ENVIO.ciudadLocal}.
-                      </p>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex items-start gap-5">
-                    <div className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-white text-ink shadow-sm"><MapPin size={26} /></div>
-                    <div className="flex-1">
-                      <p className="text-sm font-semibold text-brand-dark">Transportadora: {pedido.empresa_envio}</p>
-                      <div className="mb-4 mt-1 flex items-center gap-3">
-                        <p className="text-lg font-semibold tabular-nums">Guía: {pedido.numero_guia}</p>
-                        <button onClick={() => copiarGuia(pedido.numero_guia)} aria-label="Copiar número de guía" className="grid h-9 w-9 place-items-center rounded-full bg-white text-ink/50 ring-1 ring-ink/10 transition-colors hover:text-ink">
-                          <Copy size={14} />
-                        </button>
-                      </div>
-                      <a
-                        href={getLinkTransportadora(pedido.empresa_envio)}
-                        target="_blank"
-                        className="inline-flex min-h-12 items-center gap-3 rounded-full bg-ink px-6 text-sm font-bold text-white shadow-md transition-colors hover:bg-brand-dark"
-                      >
-                        Ir a rastrear ahora <ArrowRight size={16} />
-                      </a>
-                    </div>
-                  </div>
-                )}
+                <RastreoDespacho pedido={pedido} />
               </div>
             )}
 

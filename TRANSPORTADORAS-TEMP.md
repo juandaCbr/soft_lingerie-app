@@ -1,7 +1,7 @@
 <!-- Fase 7. Bitácora temporal para coordinar catálogo, migración y rastreo en Next.js, Supabase y React Email. Sin datos privados ni permisos de ejecución. -->
 # Soft Lingerie · Transportadoras y rastreo
 
-**Último avance · 19 dic 2026.** 7.2 preparada y probada localmente. El propietario informó que retiró el valor predeterminado de empresa_envio. La migración exige su ausencia y la reversión la conserva. Sin aplicación en Supabase ni despliegue. Pendiente autorización específica para aplicar y otra para 7.3.
+**Último avance · 19 dic 2026.** 7.6 validada localmente. SQL de 7.2 y 7.5 aplicado y verificado por el propietario. No repetir. Cambios de aplicación sin publicar. Pendientes autorizaciones de commit, push y 7.7 con despliegue. Hasta actualizar el panel instalado, evitar renombrar o desactivar empresas de la lista fija.
 
 ## Continuidad
 
@@ -62,6 +62,20 @@ Con autorizaciones explícitas, seguir el orden validado, comprobar integridad y
 - Orden futuro sujeto a permiso. Validar protección y compatibilidad de clientes antiguos, agregar catálogo y FK, conciliar históricos sin tocar estados, cambiar escrituras y consumidores. Para revertir, pausar despachos, recuperar consumidores y escrituras anteriores, reconciliar texto y restaurar protecciones antes de retirar dependencias nuevas. Conservar cola e historial.
 
 ## Registro breve
+
+- 19 dic 2026 · 7.6 · Pasaron 199 pruebas (76 de flujo, inventario, historial y API, 82 de pagos, 15 de correo y 26 de PostgreSQL), ocho vistas y paneles sin red, TypeScript y revisión de diferencias. ESLint en 19 archivos sin hallazgos nuevos, persisten 14 errores y 5 advertencias en Pedidos. [Integración UUID](tests/notifications/events.mjs) con cola del proyecto en PostgreSQL temporal confirmó cero eventos retroactivos, un despacho por venta, compatibilidad y reversión sin alterar mensajes. Sin compilación de producción, SMTP real ni acceso a Supabase. Pendiente permiso para 7.7.
+
+- 19 dic 2026 · 7.5 · El propietario informó éxito de la migración y seis controles positivos en Supabase. La reversión es solo de contingencia. Sin despliegue ni avance a 7.6.
+
+- 19 dic 2026 · 7.5 · Web con URL vigente y copia, correo nacional con URL al encolar. Pasaron TypeScript, ESLint de 7.5, 15 pruebas de correo, ocho vistas y rastreo en Edge sin red. PostgreSQL 17 temporal con cola simulada, sin retroactivos. Con permiso, [migrar](scripts/sql/2026-12-19-rastreo-correo.up.sql) antes de desplegar y [verificar](scripts/sql/2026-12-19-verificar-rastreo-correo.sql) seis valores verdaderos. [Reversión](scripts/sql/2026-12-19-rastreo-correo.down.sql) solo tras retirar consumidores nuevos y antes de revertir 7.2. Sin SMTP real, aplicación ni despliegue.
+
+- 19 dic 2026 · 7.4 · Selector de comerciales activas, acción local con ID 0 y escritura condicional mediante API y disparador existente. Pasaron TypeScript, cinco pruebas de API simulada, Edge sin red y PostgreSQL temporal (concurrencia, historial y un evento por despacho). ESLint sin incidencias nuevas, persisten 14 errores y 5 advertencias previos en Pedidos. Sin cambios en Supabase, rastreo ni correo.
+
+- 19 dic 2026 · 7.3 · Panel y API de transportadoras con control administrativo, enlace opcional y registro local protegido. Pasaron TypeScript, ESLint, API simulada, Edge sin red y PostgreSQL 17 temporal con historial tras desactivación. Sin pruebas contra Supabase ni despliegue.
+
+- 19 dic 2026 · 7.2 cerrada · Consulta probada en PostgreSQL 17 temporal. En Supabase, 163 ventas (30 locales, 89 comerciales y 44 sin asignar), cero inconsistencias y seis controles positivos de visibilidad, catálogo, FK, disparadores, RLS e índice de correo. Sin avance a 7.3.
+
+- 19 dic 2026 · 7.2 · Ejecución informada por el propietario tras las pruebas locales. Falta contrastar el resultado real con el corte de 163 ventas. Sin despliegue por el asistente.
 
 - 19 dic 2026 · 7.2 · [Migración](scripts/sql/2026-12-19-transportadoras.up.sql) y [reversión](scripts/sql/2026-12-19-transportadoras.down.sql) validadas con [PostgreSQL 17 temporal](tests/transportadoras.test.mjs) y ESLint. 163 ventas ficticias (30/89/44), cola simulada sin retroactivos, bloqueo concurrente y protección de pagos restaurada. Antes de aplicar, respaldo, nuevo corte y ventana sin escrituras. Mantener Interrapidisimo para clientes anteriores. Reversión automática limitada al catálogo inicial sin cambios.
 

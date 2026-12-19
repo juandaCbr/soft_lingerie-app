@@ -1,4 +1,4 @@
-// Fase 3. Inspección local con Edge y Playwright Core temporal. Sin red, credenciales ni correos reales.
+// Fase 7.5. Revisar presentación y enlaces de React Email en Edge con Playwright, sin red ni envíos.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -14,11 +14,12 @@ try {
     const { html } = await renderNotification({ plantilla, asunto: 'Prueba', datos: {
       referencia: 'PRUEBA'.repeat(12), direccion: 'Dirección ficticia', total: 96000, envio: 6000,
       productos: [{ nombre: 'Ejemplo', cantidad: 2, precio_unitario: 45000, color: 'Rosa', talla: 'M' }],
-      transportadora: 'Ejemplo', guia: 'ABC'.repeat(20),
+      transportadora: 'Ejemplo', guia: 'ABC'.repeat(20), url_rastreo: 'https://example.org/rastreo',
     } });
     for (const width of [320, 1280]) {
       await page.setViewportSize({ width, height: 900 });
       await page.setContent(html);
+      assert.equal(await page.locator('a[href="https://example.org/rastreo"]').count(),plantilla==='despacho_nacional_v1'?1:0);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
         document.querySelector('.card').offsetWidth <= 600 &&
         [...document.images].every(img => !img.naturalWidth) &&

@@ -1,4 +1,4 @@
-// Fase 7.2. Prueba migración y reversión con PostgreSQL 17 temporal, solo localhost y datos ficticios.
+// Fases 7.2 a 7.5. PostgreSQL 17 temporal para catálogo, despacho, rastreo y cola simulada. Solo localhost y datos ficticios.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, execFile } from 'node:child_process';
@@ -75,9 +75,9 @@ test('PostgreSQL temporal: transportadoras', async () => {
       insert into transacciones_pago select referencia_pedido,false,'APPROVED','live' from ventas_realizadas where id<=119;
       ${protect}
       create trigger proteger_pedido_pago before update on ventas_realizadas for each row execute function proteger_pedido_pago();
-      create table notificaciones_cola(venta int,tipo text);
+      create table notificaciones_cola(venta int,tipo text,datos jsonb);
       create function encolar_notificacion(int,text,text,jsonb) returns void language sql as
-        'insert into public.notificaciones_cola values ($1,$2)';
+        'insert into public.notificaciones_cola values ($1,$2,$4)';
       ${read('eventos-correo')}
     `)
     const protection = "select prosrc from pg_proc where proname='proteger_pedido_pago'"
@@ -97,8 +97,22 @@ test('PostgreSQL temporal: transportadoras', async () => {
     await assert.rejects(query(up.replace("'5s'","'50ms'")),/lock timeout|bloqueo/i)
     await writer
     await query(up)
+    // La base mínima carece del disparador de aprobación y del índice real de correo.
+    assert.equal(await query(read('verificar-transportadoras')), '163|30|89|44|0|t|t|t|f|t|f')
     assert.equal(await query('select count(*) filter(where transportadora_id=0), count(*) filter(where transportadora_id>0),count(*) filter(where transportadora_id is null) from ventas_realizadas'),'30|89|44')
     assert.equal(await query('select count(*) from notificaciones_cola'),'0')
+    const eventSource = "select prosrc from pg_proc where proname='encolar_eventos_venta'"
+    const previousEvents = await query(eventSource)
+    await assert.rejects(query(read('rastreo-correo.up')), /Revisar versión/)
+    await query("create unique index notificaciones_evento on notificaciones_cola(venta,tipo)")
+    await query(read('rastreo-correo.up'))
+    assert.equal(await query(read('verificar-rastreo-correo')),'t|t|t|t|t|t')
+    assert.equal(await query('select count(*) from notificaciones_cola'),'0')
+    await assert.rejects(query(read('rastreo-correo.up')), /Revisar versión/)
+    await assert.rejects(query(down),/posteriores/)
+    for (const role of ['anon','authenticated']) {
+      assert.equal(await query('set role '+role+'; select url_rastreo_transportadora(0) is null, url_rastreo_transportadora(-1) is null'),'t|t')
+    }
     await assert.rejects(query('update ventas_realizadas set monto_total=9 where id=31'),/protegido/)
     for (const role of ['anon','authenticated']) {
       await assert.rejects(query('set role '+role+'; select * from transportadoras'),/permission denied|permiso denegado/i)
@@ -114,11 +128,57 @@ test('PostgreSQL temporal: transportadoras', async () => {
     await query("insert into ventas_realizadas(id,referencia_pedido,estado_pago,estado_logistico,ciudad) values (164,'164','APROBADO','PREPARANDO','Bogotá'),(165,'165','APROBADO','PREPARANDO','Valledupar')")
     const ship = "update ventas_realizadas set estado_logistico='ENVIADO',"
     await assert.rejects(query(ship+"empresa_envio='Otro',numero_guia='ABC' where id=164"),/incompatible/)
-    await query(ship+"empresa_envio='Envía',numero_guia='ABC' where id=164")
+    await assert.rejects(query(ship+"transportadora_id=0,numero_guia='DOMICILIO-1' where id=164"),/incompatible/)
+    await assert.rejects(query(ship+"transportadora_id=(select id from transportadoras where nombre='Envía'),numero_guia='ABC' where id=165"),/incompatible/)
+    // Dos confirmaciones del mismo pedido deben producir un solo despacho y un solo evento.
+    const dispatch = ship + `transportadora_id=(select id from transportadoras where nombre='Envía'),
+      empresa_envio='Nombre anterior',numero_guia='ABC' where id=164 and estado_pago='APROBADO'
+      and transportadora_id is null and numero_guia is null
+      and (estado_logistico='PREPARANDO' or estado_logistico is null) returning id`
+    assert.deepEqual((await Promise.all([query(dispatch),query(dispatch)])).sort(),['','164'])
+    assert.equal(await query("select count(*) from notificaciones_cola where venta=164 and tipo='DESPACHO_NACIONAL'"),'1')
     await query(ship+"transportadora_id=0,numero_guia='DOMICILIO-0002' where id=165")
+    assert.equal(await query("select datos=jsonb_build_object('referencia','165') from notificaciones_cola where venta=165 and tipo='DESPACHO_LOCAL'"),'t')
+    assert.equal(await query("select datos=jsonb_build_object('referencia','164','transportadora','Envía','guia','ABC','url_rastreo','https://envia.co/') from notificaciones_cola where venta=164"),'t')
+    const carrier = await query("select transportadora_id from ventas_realizadas where id=164")
+    assert.match(carrier,/^\d+$/)
+    assert.equal(await query(`
+      begin;
+      update transportadoras set activa=false,url_rastreo='https://example.org/nuevo' where id=${carrier};
+      set local role anon;
+      select url_rastreo_transportadora(${carrier});
+      reset role;
+      select datos->>'url_rastreo' from notificaciones_cola where venta=164;
+      rollback;
+    `).then(value=>value.replaceAll('\r','')),'https://example.org/nuevo\nhttps://envia.co/')
+    assert.equal(await query(`
+      begin;
+      update transportadoras set url_rastreo=null where id=${carrier};
+      insert into ventas_realizadas(id,referencia_pedido,estado_pago,estado_logistico,ciudad)
+        values (166,'166','APROBADO','PREPARANDO','Bogotá');
+      update ventas_realizadas set estado_logistico='ENVIADO',transportadora_id=${carrier},numero_guia='ABC' where id=166;
+      select not (datos ? 'url_rastreo') from notificaciones_cola where venta=166;
+      rollback;
+    `),'t')
     assert.equal(await query("select nombre from ventas_realizadas join transportadoras t on t.id=transportadora_id where ventas_realizadas.id=164"),'Envía')
     assert.equal(await query("select empresa_envio from ventas_realizadas where id=165"),'Domicilio Local')
+    // Ejercitar los permisos reales del rol de servidor y revertir la edición antes de probar el SQL inverso.
+    await assert.rejects(query("set role service_role; insert into transportadoras(nombre) values ('INTERRapidISIMO')"),/transportadoras_nombre/)
+    await assert.rejects(query("set role service_role; delete from transportadoras where nombre='Envía'"),/permission denied|permiso denegado/i)
+    assert.equal(await query(`
+      begin;
+      set local role service_role;
+      update transportadoras set activa=false where nombre='Envía';
+      reset role;
+      update ventas_realizadas set estado_logistico='ENTREGADO' where id=164;
+      select v.empresa_envio,t.activa,v.estado_logistico from ventas_realizadas v
+        join transportadoras t on v.transportadora_id=t.id where v.id=164;
+      rollback;
+    `),'Envía|f|ENTREGADO')
     assert.equal(await query("select count(*) from notificaciones_cola"),'2')
+    await query(read('rastreo-correo.down'))
+    assert.equal(await query(eventSource),previousEvents)
+    assert.equal(await query("select datos->>'url_rastreo' from notificaciones_cola where venta=164"),'https://envia.co/')
     await query(down)
     assert.equal(await query(protection),before)
     assert.equal(await query("select count(*) from notificaciones_cola"),'2')

@@ -1,3 +1,4 @@
+// Fase 7.4. Pedidos en React y Supabase Realtime. Despachar por API administrativa sin alterar pagos ni historial.
 // Posmigración DaviPay. Sincronizar la limpieza con Supabase Realtime y mostrar aprobaciones tardías.
 // L4. Retirar bloques históricos sin cambiar el flujo activo.
 // L3. Mostrar la referencia común de cada venta de Supabase y distinguir los cobros manuales.
@@ -21,9 +22,6 @@ import {
   Ruler,
   Clock,
   CheckCircle2,
-  XCircle,
-  Send,
-  Search,
   Archive,
   Inbox,
   Loader2,
@@ -37,10 +35,10 @@ import {
 import { adminSlicePage } from '@/app/lib/admin-pagination';
 import { useAdminListPagination } from '@/app/hooks/useAdminListPagination';
 import { AdminPaginationBar } from '@/components/admin/AdminPaginationBar';
-import { CHECKOUT_ENVIO, esCiudadEnvioLocal } from '@/app/lib/checkout-config';
+import { esCiudadEnvioLocal } from '@/app/lib/checkout-config';
 import { normalizeNombreCliente, formatDocumentoCliente } from '@/app/lib/utils';
 
-const EMPRESAS_ENVIO = ['Interrapidisimo', 'Servientrega', 'Envía', 'Coordinadora', 'Domicilio Local', 'Otro'];
+import { DespachoPedido, type PedidoDespacho } from '@/components/admin/DespachoPedido';
 
 /** Pedidos cuya `fecha` cae en el día calendario actual (zona horaria del navegador). */
 function esVentaDelDiaActual(fechaIso: string): boolean {
@@ -65,14 +63,12 @@ function AdminPedidosContent() {
   const [filtroCiudad, setFiltroCiudad] = useState('Todas');
   const [ordenPrioridad, setOrdenPrioridad] = useState('Recientes');
 
-  const [pedidoADespachar, setPedidoADespachar] = useState<any>(null);
-  const [pedidoADomicilio, setPedidoADomicilio] = useState<any>(null);
+  const [pedidoADespachar, setPedidoADespachar] = useState<PedidoDespacho | null>(null);
   const [pedidoAFinalizar, setPedidoAFinalizar] = useState<any>(null);
   const [pedidoAEliminar, setPedidoAEliminar] = useState<any>(null);
   const [pedidoAMarcarPagado, setPedidoAMarcarPagado] = useState<any>(null);
   const [pedidoAEliminarPendiente, setPedidoAEliminarPendiente] = useState<any>(null);
 
-  const [guiaForm, setGuiaForm] = useState({ numero: '', empresa: 'Interrapidisimo' });
   const [procesandoAccion, setProcesandoAccion] = useState(false);
 
   // Función mejorada para scroll suave y seguro
@@ -118,37 +114,6 @@ function AdminPedidosContent() {
       const data = await obtenerVentasAdmin();
       setVentas(data || []);
     } catch (e) { console.error(e); } finally { setLoading(false); }
-  };
-
-  const handleDespacharConGuia = async () => {
-    if (!guiaForm.numero) return toast.error("Escribe el número de guía");
-    setProcesandoAccion(true);
-    try {
-      const { error } = await supabase.from('ventas_realizadas').update({
-        numero_guia: guiaForm.numero,
-        empresa_envio: guiaForm.empresa,
-        estado_logistico: 'ENVIADO'
-      }).eq('id', pedidoADespachar.id);
-      if (error) throw error;
-      toast.success("Pedido enviado con guía");
-      setPedidoADespachar(null);
-      scrollToTop();
-    } catch (e: any) { toast.error("Error al actualizar"); } finally { setProcesandoAccion(false); }
-  };
-
-  const handleConfirmarDomicilio = async () => {
-    setProcesandoAccion(true);
-    try {
-      const { error } = await supabase.from('ventas_realizadas').update({
-        estado_logistico: 'ENVIADO',
-        empresa_envio: 'Domicilio Local',
-        numero_guia: 'DOMICILIO-' + Date.now().toString().slice(-4)
-      }).eq('id', pedidoADomicilio.id);
-      if (error) throw error;
-      toast.success("Despachado con domiciliario");
-      setPedidoADomicilio(null);
-      scrollToTop();
-    } catch (e: any) { toast.error("Error"); } finally { setProcesandoAccion(false); }
   };
 
   const handleConfirmarFinalizar = async () => {
@@ -508,7 +473,7 @@ function AdminPedidosContent() {
                                 {!esValledupar ? (
                                   <button onClick={() => setPedidoADespachar(venta)} className="w-full bg-[#4a1d44] text-white py-4 rounded-2xl font-black text-[12px] uppercase tracking-widest hover:bg-[#6b2b62] transition-all shadow-xl flex items-center justify-center gap-2"><Truck size={16} /> Registrar Guía Nacional</button>
                                 ) : (
-                                  <button onClick={() => setPedidoADomicilio(venta)} className="w-full bg-[#4a1d44] text-white py-4 rounded-2xl font-black text-[12px] uppercase tracking-widest hover:bg-[#6b2b62] transition-all shadow-xl flex items-center justify-center gap-2"><Bike size={16} /> Enviar con Domiciliario</button>
+                                  <button onClick={() => setPedidoADespachar(venta)} className="w-full bg-[#4a1d44] text-white py-4 rounded-2xl font-black text-[12px] uppercase tracking-widest hover:bg-[#6b2b62] transition-all shadow-xl flex items-center justify-center gap-2"><Bike size={16} /> Enviar con Domiciliario</button>
                                 )}
                               </div>
                             )}
@@ -545,22 +510,13 @@ function AdminPedidosContent() {
         />
       </div>
 
-      {/* MODALS */}
-      {pedidoADespachar && (
-        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-300">
-          <div className="bg-white w-full max-w-md rounded-[3rem] p-10 shadow-2xl relative border border-[#4a1d44]/5">
-            <button onClick={() => setPedidoADespachar(null)} className="absolute top-8 right-8 p-2 hover:bg-gray-100 rounded-full transition"><XCircle size={28} className="opacity-20" /></button>
-            <div className="text-center mb-10"><div className="w-20 h-20 bg-[#fdf8f6] rounded-full flex items-center justify-center mx-auto mb-4 text-[#4a1d44]"><Send size={40} /></div><h2 className="text-3xl font-black font-display">Despacho Nacional</h2><p className="text-[12px] opacity-40 mt-2 uppercase font-black tracking-widest">Pedido para: {normalizeNombreCliente(pedidoADespachar.nombre_cliente ?? '')}</p>{pedidoADespachar.documento_cliente && <p className="text-[12px] font-bold text-[#4a1d44]/60 mt-1">Cédula: {formatDocumentoCliente(pedidoADespachar.documento_cliente)}</p>}</div>
-            <div className="space-y-8"><div className="space-y-3"><label className="text-[12px] font-black uppercase tracking-[0.2em] opacity-40 ml-2">Empresa Transportadora</label><select value={guiaForm.empresa} onChange={(e) => setGuiaForm({...guiaForm, empresa: e.target.value})} className="w-full p-5 rounded-3xl bg-[#fdf8f6] outline-none font-bold text-sm border-2 border-transparent focus:border-[#4a1d44]/10 transition-all cursor-pointer appearance-none">{EMPRESAS_ENVIO.map(e => <option key={e} value={e}>{e}</option>)}</select></div><div className="space-y-3"><label className="text-[12px] font-black uppercase tracking-[0.2em] opacity-40 ml-2">Número de Guía Oficial</label><div className="relative"><Search className="absolute left-5 top-1/2 -translate-y-1/2 opacity-20" size={20} /><input autoFocus placeholder="Ej: 1098234567" value={guiaForm.numero} onChange={(e) => setGuiaForm({...guiaForm, numero: e.target.value})} className="w-full p-5 pl-14 rounded-3xl bg-[#fdf8f6] outline-none font-bold text-sm border-2 border-transparent focus:border-[#4a1d44]/10 transition-all" /></div></div><button disabled={procesandoAccion} onClick={handleDespacharConGuia} className="w-full bg-[#4a1d44] text-white py-6 rounded-3xl font-black text-xs uppercase tracking-[0.3em] shadow-2xl hover:bg-[#6b2b62] active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center gap-3">{procesandoAccion ? <Loader2 className="animate-spin" /> : <CheckCircle2 size={20} />}Confirmar Despacho</button></div>
-          </div>
-        </div>
-      )}
-
-      {pedidoADomicilio && (
-        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-300">
-          <div className="bg-white w-full max-w-md rounded-[3rem] p-10 shadow-2xl relative"><div className="text-center mb-8"><div className="w-20 h-20 bg-amber-50 rounded-full flex items-center justify-center mx-auto mb-4 text-amber-600"><Bike size={48} /></div><h2 className="text-2xl font-black font-display">Despacho Local</h2><p className="text-sm opacity-60 mt-2 px-4 text-balance">¿Confirmas que enviarás este pedido con un domiciliario en {CHECKOUT_ENVIO.ciudadLocal}?</p></div><div className="flex flex-col gap-3"><button disabled={procesandoAccion} onClick={handleConfirmarDomicilio} className="w-full bg-[#4a1d44] text-white py-5 rounded-2xl font-black text-xs uppercase tracking-widest shadow-xl active:scale-95 transition-all flex items-center justify-center gap-2">{procesandoAccion ? <Loader2 className="animate-spin" /> : <Bike size={18} />}SÍ, ENVIAR AHORA</button><button onClick={() => setPedidoADomicilio(null)} className="w-full bg-gray-50 text-gray-400 py-4 rounded-2xl font-bold text-xs uppercase tracking-widest">CANCELAR</button></div></div>
-        </div>
-      )}
+      {pedidoADespachar && <DespachoPedido key={pedidoADespachar.id} pedido={pedidoADespachar}
+        cerrar={() => setPedidoADespachar(null)} confirmado={() => {
+          toast.success('Despacho registrado');
+          setPedidoADespachar(null);
+          void cargarVentas();
+          scrollToTop();
+        }} />}
 
       {pedidoAFinalizar && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-300">

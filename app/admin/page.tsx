@@ -1,4 +1,4 @@
-// Fase 5. Acceso a los correos desde el panel de Next. La API valida el perfil administrativo.
+// Fase 7.3. Accesos del panel Next.js, incluidos correos y transportadoras. Cada API valida el perfil administrativo.
 "use client";
 
 import { useEffect, useState } from 'react';
@@ -9,6 +9,7 @@ import {
   PlusCircle,
   ShoppingBag,
   Mail,
+  Truck,
   PackageOpen,
   BarChart3,
   TrendingUp,
@@ -233,15 +234,14 @@ export default function AdminDashboard() {
               <p className="text-[12px] text-[#4a1d44]/50">Consulta env?os, cuota y plantillas.</p>
             </Link>
 
-            {/* Placeholder futuras opciones */}
-            {[1, 2].map(i => (
-              <div
-                key={i}
-                className="bg-white/40 rounded-[2rem] border border-dashed border-[#4a1d44]/8 flex items-center justify-center min-h-[120px]"
-              >
-                <span className="text-[12px] font-black uppercase tracking-widest opacity-15">Próximamente</span>
+            <Link href="/admin/transportadoras"
+              className="group bg-white p-6 rounded-[2rem] border border-[#4a1d44]/5 hover:border-[#4a1d44]/30 transition-all flex flex-col items-center text-center hover:shadow-md">
+              <div className="w-12 h-12 bg-[#fdf8f6] rounded-2xl flex items-center justify-center text-[#4a1d44] mb-4 group-hover:scale-110 transition-transform">
+                <Truck size={24} strokeWidth={1.5} />
               </div>
-            ))}
+              <h2 className="text-base font-bold text-[#4a1d44] mb-1">Transportadoras</h2>
+              <p className="text-[12px] text-[#4a1d44]/60">Gestiona empresas y enlaces de rastreo.</p>
+            </Link>
           </div>
         </div>
 

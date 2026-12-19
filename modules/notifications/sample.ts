@@ -1,4 +1,4 @@
-// Fase 5. Previsualización y prueba SMTP con React Email. Usar solo ejemplos internos ficticios.
+// Fase 7.5. Muestras de React Email y prueba SMTP. Solo datos ficticios y enlace de demostración.
 import { renderNotification } from './templates';
 import type { MailConfig } from '@/app/lib/mail-config';
 import type { Send } from './processor';
@@ -10,7 +10,7 @@ export function sample(type: Template) {
     datos: {
       referencia: 'DEMO-001', direccion: 'Calle de ejemplo 12, Valledupar', envio: 6000, total: 76000,
       productos: [{ nombre: 'Conjunto de ejemplo', talla: 'M', color: 'Marfil', cantidad: 2, precio_unitario: 35000 }],
-      transportadora: 'Transportadora de ejemplo', guia: 'DEMO-123',
+      transportadora: 'Transportadora de ejemplo', guia: 'DEMO-123', url_rastreo: 'https://example.org/rastreo',
     },
   });
 }

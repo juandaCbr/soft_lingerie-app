@@ -1,4 +1,4 @@
-// Fase 4. Usar exclusivamente la base UUID temporal de postgres-concurrency. Sin SMTP ni Supabase.
+// Fase 7.6. Verificar la cola y el catálogo sobre la base UUID temporal de postgres-concurrency. Sin SMTP ni Supabase.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
@@ -59,4 +59,59 @@ export async function verifyMailEvents(run, event) {
   for (const ref of ['manual','auto','auto']) await change(ref,"estado_logistico='ENTREGADO'");
   assert.equal(await count(),'6');
   assert.deepEqual(await payload('auto',4),{ referencia: 'auto' });
+
+  // El caso anterior fuerza retrocesos y empresas ficticias. Preparar el corte histórico
+  // en la base desechable sin cambiar los eventos ya creados ni su contenido.
+  const snapshot = () => run(`select jsonb_agg(to_jsonb(c) order by id) from notificaciones_cola c`)
+  const history = await snapshot();
+  const inventory = () => run('select stock,stock_talla from productos,producto_tallas');
+  const initialStock = await inventory();
+  const migration = name => run(readFileSync('scripts/sql/2026-12-19-'+name+'.sql','utf8'));
+  await run(`
+    update ventas_realizadas set estado_logistico='PREPARANDO' where estado_logistico is null;
+    update ventas_realizadas set empresa_envio='Interrapidisimo' where referencia_pedido='manual';
+    update ventas_realizadas set empresa_envio='Domicilio Local',numero_guia='DOMICILIO-0001'
+      where referencia_pedido='auto';
+  `);
+  await migration('transportadoras.up');
+  assert.equal(await snapshot(),history);
+  assert.equal(await migration('verificar-transportadoras').then(row=>row.split('|').slice(4).join('|')),'0|t|t|t|t|t|t');
+  // Un cliente anterior aún escribe el nombre. El nuevo asigna la FK y envía la guía.
+  await server(`insert into ventas_realizadas(referencia_pedido,estado_pago,estado_logistico,ciudad,email_cliente,monto_total)
+    select ref,'APROBADO','PREPARANDO',ciudad,'test@example.invalid',7500
+    from (values ('anterior','Bogotá'),('nueva','Bogotá'),('local','Valledupar'),('sinurl','Bogotá')) p(ref,ciudad)`);
+  await change('anterior',"estado_logistico='ENVIADO',empresa_envio='Envia',numero_guia='ABC'");
+  assert.deepEqual(await payload('anterior',2),{ referencia:'anterior',transportadora:'Envía',guia:'ABC' });
+  const beforeMail = await snapshot();
+  await migration('rastreo-correo.up');
+  assert.equal(await snapshot(),beforeMail);
+  assert.equal(await migration('verificar-rastreo-correo'),'t|t|t|t|t|t');
+  const carrierId = await run("select id from transportadoras where nombre='Envía'");
+  assert.match(carrierId,/^[1-9]\d*$/);
+  const dispatch = `update ventas_realizadas set estado_logistico='ENVIADO',
+    transportadora_id=${carrierId},numero_guia='001-ABC' where referencia_pedido='nueva'
+    and estado_pago='APROBADO' and estado_logistico='PREPARANDO' and transportadora_id is null
+    and numero_guia is null returning 1`;
+  assert.equal(await run('set role anon; '+dispatch),'');
+  assert.equal(await run('set role authenticated; '+dispatch),'');
+  assert.deepEqual((await Promise.all([server(dispatch),server(dispatch)])).sort(),['','1']);
+  await change('local',"estado_logistico='ENVIADO',transportadora_id=0,numero_guia='DOMICILIO-2'");
+  assert.deepEqual(await payload('local',3),{referencia:'local'});
+  assert.deepEqual(await payload('nueva',2),{referencia:'nueva',transportadora:'Envía',guia:'001-ABC',url_rastreo:'https://envia.co/'});
+  // La otra modalidad comparte el índice de despacho. No debe crear un segundo evento.
+  await server("select encolar_notificacion(id,'DESPACHO_LOCAL',email_cliente,'{}') from ventas_realizadas where referencia_pedido='nueva'");
+  assert.equal(await count(),'9');
+  await server("insert into transportadoras(nombre) values ('Prueba sin enlace')");
+  await change('sinurl',"estado_logistico='ENVIADO',empresa_envio='Prueba sin enlace',numero_guia='ABC'");
+  assert.deepEqual(await payload('sinurl',2),{referencia:'sinurl',transportadora:'Prueba sin enlace',guia:'ABC'});
+  await server("update transportadoras set activa=false where nombre='Prueba sin enlace'");
+  await change('sinurl',"estado_logistico='ENTREGADO'");
+  assert.equal(await count(),'11');
+  assert.equal(await inventory(),initialStock);
+  const finalEvents = await snapshot();
+  await migration('rastreo-correo.down');
+  assert.equal(await snapshot(),finalEvents);
+  // 7.2 debe negarse a borrar el catálogo ampliado o sus referencias históricas.
+  await assert.rejects(migration('transportadoras.down'),/posteriores/);
+  assert.equal(await snapshot(),finalEvents);
 }

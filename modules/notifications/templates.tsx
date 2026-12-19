@@ -1,9 +1,10 @@
-// Fase 3. Correos de pedidos con React Email, contacto e imágenes del VPS. Solo datos mínimos validados.
+// Fase 7.5. React Email usa la instantánea del evento. Validar la URL sin consultar el catálogo ni exponer guías locales.
 /* eslint-disable @next/next/no-img-element -- Los clientes de correo requieren imágenes HTML con URL absoluta. */
 import React from 'react';
 import { render, toPlainText } from '@react-email/render';
 import { contactWhatsAppHref } from '@/app/lib/contacto';
 import { getProductoImage } from '@/app/lib/image-helper';
+import { enlaceRastreo } from '@/modules/transportadoras/catalogo';
 import type { Job, Render } from './processor';
 
 const site = 'https://soft-lingerie.com';
@@ -70,12 +71,18 @@ function content({ plantilla, datos }: Job) {
   switch (plantilla) {
     case 'compra_v1':
       return { title: 'Tu compra está confirmada', body: <Purchase data={datos} /> };
-    case 'despacho_nacional_v1':
+    case 'despacho_nacional_v1': {
+      const guia = field(datos,'guia');
+      if (/^DOMICILIO-/i.test(guia)) throw Error('Guía interna en despacho nacional');
       return { title: 'Tu pedido está en camino', body: <>
-        <p>Entregamos tu paquete a la transportadora. Guarda la guía para consultar el recorrido.</p>
-        <p><strong>Transportadora</strong> · {field(datos,'transportadora')}<br />
-          <strong>Guía</strong> · {field(datos,'guia')}</p>
+        <p>Entregamos tu paquete a <strong>{field(datos,'transportadora')}</strong>.</p>
+        <div style={{ backgroundColor: blush, borderRadius: 12, padding: 16, textAlign: 'center' }}>
+          Número de guía<br />
+          <strong style={{ fontSize: 20, color: plum, userSelect: 'all', wordBreak: 'break-all' }}>{guia}</strong>
+        </div>
+        <p>Selecciona y copia la guía. Abre la página de la transportadora y pégala en el campo de rastreo.</p>
       </> };
+    }
     case 'despacho_local_v1':
       return { title: 'Tu pedido salió a domicilio', body:
         <p>El domiciliario ya va en camino en Valledupar. Mantén tu teléfono a la mano para coordinar la entrega.</p> };
@@ -92,7 +99,8 @@ function content({ plantilla, datos }: Job) {
 
 export const renderNotification: Render = async job => {
   const reference = field(job.datos, 'referencia');
-  const tracking = site + '/rastreo?ref=' + encodeURIComponent(reference);
+  const national = job.plantilla === 'despacho_nacional_v1';
+  const tracking = national ? enlaceRastreo(job.datos.url_rastreo) : site + '/rastreo?ref=' + encodeURIComponent(reference);
   const { title, body } = content(job);
   const html = await render(<html lang="es-CO">
     <head>
@@ -113,10 +121,12 @@ export const renderNotification: Render = async job => {
                 <p style={{ fontSize: 14, color: '#745464' }}>Pedido {reference}</p>
               </div>
               {body}
-              <p style={{ textAlign: 'center', margin: '26px 0' }}>
+              {tracking && <p style={{ textAlign: 'center', margin: '26px 0' }}>
                 <a href={tracking} style={{ display: 'inline-block', padding: '12px 24px', backgroundColor: plum,
-                  borderRadius: 24, color: '#ffffff', textDecoration: 'none', fontWeight: 600 }}>Consultar mi pedido</a>
-              </p>
+                  borderRadius: 24, color: '#ffffff', textDecoration: 'none', fontWeight: 600 }}>
+                  {national ? 'Rastrear mi envío' : 'Consultar mi pedido'}
+                </a>
+              </p>}
               <div style={{ textAlign: 'center', borderTop: '1px solid #eee2e4', paddingTop: 18, fontSize: 14 }}>
                 <strong style={{ fontFamily: serif, color: plum }}>Soft Lingerie</strong><br />
                 <a href={contactWhatsAppHref()} style={{ color: plum }}>Habla con nosotros por WhatsApp</a>

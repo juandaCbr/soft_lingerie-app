@@ -1,4 +1,4 @@
-// Fase 3. Verifica HTML, texto y enlaces de React Email con datos ficticios. Sin red ni envíos.
+// Fase 7.5. Verifica HTML, texto y compatibilidad de eventos de React Email. Sin red ni envíos.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { renderNotification } from '@/modules/notifications/templates';
@@ -14,7 +14,7 @@ for (const plantilla of ['compra_v1','despacho_nacional_v1','despacho_local_v1',
   test(plantilla, async () => {
     const { html, text } = await renderNotification({ ...base, plantilla });
     for (const value of [html,text]) {
-      assert.ok(value.includes('https://soft-lingerie.com/rastreo?ref=PRUEBA%20%26%20123'));
+      assert.equal(value.includes('https://soft-lingerie.com/rastreo?ref=PRUEBA%20%26%20123'), plantilla !== 'despacho_nacional_v1');
       assert.ok(value.includes('https://wa.me/'));
       assert.doesNotMatch(value,/example\.invalid/);
     }
@@ -37,6 +37,28 @@ for (const plantilla of ['compra_v1','despacho_nacional_v1','despacho_local_v1',
     }
   });
 }
+
+test('el enlace nacional usa la instantánea sin adjuntar guía ni referencia', async () => {
+  const url_rastreo = 'https://example.org/consulta';
+  const {html,text} = await renderNotification({...base,plantilla:'despacho_nacional_v1',datos:{...datos,url_rastreo}});
+  for (const value of [html,text]) {
+    assert.ok(value.includes(url_rastreo));
+    assert.match(value,/ABC123/);
+    assert.match(value,/copia la guía/i);
+    assert.doesNotMatch(value,/rastreo\?ref|<script|onclick/i);
+  }
+  assert.ok(html.includes('href="'+url_rastreo+'"'));
+  const local = await renderNotification({...base,plantilla:'despacho_local_v1',datos:{...datos,url_rastreo,guia:'DOMICILIO-1'}});
+  assert.doesNotMatch(local.text+local.html,/DOMICILIO-1|example.org/);
+});
+
+test('eventos antiguos y enlaces inválidos conservan la guía sin botón externo', async () => {
+  for (const url_rastreo of [undefined,null,'','http://example.org','javascript:alert(1)','https://u:p@example.org']) {
+    const {html,text} = await renderNotification({...base,plantilla:'despacho_nacional_v1',datos:{...datos,url_rastreo}});
+    assert.match(text,/ABC123/);
+    assert.doesNotMatch(html+text,/Rastrear mi envío|example.org|javascript:|href="#"/i);
+  }
+});
 
 test('rechaza datos incompletos y versiones desconocidas', async () => {
   for (const plantilla of ['desconocida','compra_v1','despacho_nacional_v1']) {

@@ -176,13 +176,6 @@ export default function AdminDashboard() {
             <p className="text-xs text-[#4a1d44]/60">Sube fotos y precios al catalogo.</p>
           </Link>
 
-          <Link href="/admin/notificaciones" className="group bg-white p-8 rounded-[2rem] border border-[#4a1d44]/5 hover:border-[#4a1d44]/30 transition-all flex flex-col items-center text-center">
-            <div className="w-16 h-16 bg-[#fdf8f6] rounded-2xl flex items-center justify-center text-[#4a1d44] mb-6 group-hover:scale-110 transition-transform">
-              <Mail size={32} strokeWidth={1.5} />
-            </div>
-            <h2 className="text-xl font-bold text-[#4a1d44] mb-2">Correos de pedidos</h2>
-            <p className="text-xs text-[#4a1d44]/60">Consulta envíos, cuota y plantillas.</p>
-          </Link>
           <Link href="/admin/pedidos" className="group bg-white p-8 rounded-[2rem] border border-[#4a1d44]/5 hover:border-[#4a1d44]/30 transition-all flex flex-col items-center text-center">
             <div className="w-16 h-16 bg-[#fdf8f6] rounded-2xl flex items-center justify-center text-[#4a1d44] mb-6 group-hover:scale-110 transition-transform">
               <ShoppingBag size={32} strokeWidth={1.5} />
@@ -229,8 +222,19 @@ export default function AdminDashboard() {
               <p className="text-[12px] text-[#4a1d44]/50">Crea y gestiona la paleta de colores.</p>
             </Link>
 
+            <Link
+              href="/admin/notificaciones"
+              className="group bg-white p-6 rounded-[2rem] border border-[#4a1d44]/5 hover:border-[#4a1d44]/30 transition-all flex flex-col items-center text-center hover:shadow-md"
+            >
+              <div className="w-12 h-12 bg-[#fdf8f6] rounded-2xl flex items-center justify-center text-[#4a1d44] mb-4 group-hover:scale-110 transition-transform">
+                <Mail size={24} strokeWidth={1.5} />
+              </div>
+              <h2 className="text-base font-bold text-[#4a1d44] mb-1">Correos de pedidos</h2>
+              <p className="text-[12px] text-[#4a1d44]/50">Consulta env?os, cuota y plantillas.</p>
+            </Link>
+
             {/* Placeholder futuras opciones */}
-            {[1, 2, 3].map(i => (
+            {[1, 2].map(i => (
               <div
                 key={i}
                 className="bg-white/40 rounded-[2rem] border border-dashed border-[#4a1d44]/8 flex items-center justify-center min-h-[120px]"

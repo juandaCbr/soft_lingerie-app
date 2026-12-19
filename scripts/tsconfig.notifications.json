@@ -1,0 +1,11 @@
+// Fase 3. Solo para tsx en el worker Node. React Email necesita React DOM sin la condición react-server.
+// Usar el marcador de servidor de Next únicamente en este proceso privado.
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["../*"],
+      "server-only": ["../node_modules/next/dist/compiled/server-only/empty.js"]
+    }
+  }
+}

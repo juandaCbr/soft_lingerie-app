@@ -1,3 +1,5 @@
+// Fase 4. Probar eventos de correo sobre la instalación UUID temporal de PostgreSQL 17. Sin SMTP ni datos reales.
+import { verifyMailEvents } from '../notifications/events.mjs';
 // SC1. Comprobar que dos pedidos distintos no pueden consumir la misma autorización real. Solo SQL temporal.
 // SC1. Verificar reservas, permisos y calendario de la cola en PostgreSQL temporal. Sin datos externos.
 // SC1. Ensayar también la instalación Supabase UUID en otra base del clúster temporal de psql.
@@ -425,6 +427,8 @@ test('PostgreSQL temporal: concurrencia, permisos y recuperación', async t => {
       await server(enqueue);
       assert.equal(await server("select estado,consultas,proxima is null from verificaciones_davipay"),'resuelta|1|t');
     });
+    await t.test('Correos de pedidos: aprobación, despacho y entrega en la transacción de venta',
+      () => verifyMailEvents(sql => query('\\connect smart_uuid\n' + sql), event));
   } finally {
     if (starting) ctl('stop', '-m', 'fast');
     // Solo retirar el directorio único de esta ejecución una vez detenido el servidor.

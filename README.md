@@ -1,9 +1,9 @@
-<!-- Posmigración y fase 6 de correo. Guía de operación con Next.js, Supabase, DaviPay, SMTP y PM2. Mantener secretos y respaldos fuera de Git. -->
+<!-- Posmigración, correo y fase 7 de transportadoras. Guía de operación con Next.js, Supabase, DaviPay, SMTP y PM2. Mantener secretos y respaldos fuera de Git. -->
 # Soft Lingerie
 
 Tienda de lencería de Valledupar, Colombia. Catálogo, carrito de invitados y usuarios, checkout, rastreo y administración. Interfaz en español colombiano y precios en COP.
 
-[Desarrollo](#desarrollo-local) · [Pagos](#pagos-davipay) · [Pedidos](#pedidos-e-inventario) · [Correos](#correos-de-pedidos) · [Imágenes](#imágenes) · [Mantenimiento](#mantenimiento) · [Despliegue](#despliegue) · [Diagnóstico](#diagnóstico-de-pagos) · [Pruebas](#pruebas-locales)
+[Desarrollo](#desarrollo-local) · [Pagos](#pagos-davipay) · [Pedidos](#pedidos-e-inventario) · [Transportadoras](#transportadoras-y-rastreo) · [Correos](#correos-de-pedidos) · [Imágenes](#imágenes) · [Mantenimiento](#mantenimiento) · [Despliegue](#despliegue) · [Diagnóstico](#diagnóstico-de-pagos) · [Pruebas](#pruebas-locales)
 
 **Estado del proyecto.** La migración a DaviPay y la limpieza de Wompi están integradas en `main`. Conserva `referencia_wompi` para pedidos históricos. No repitas el piloto, la apertura ni las migraciones instaladas. Confirma la versión del VPS por separado.
 
@@ -47,6 +47,24 @@ La lógica de pedidos vive en `modules/checkout` y las reglas comunes en `module
 - Un pedido admite varios intentos, cada uno con su factura. Para consultar el historial se requiere sesión administrativa y `NEXT_PUBLIC_ADMIN_PAYMENT_HISTORY=true`. El rastreo admite referencia actual o histórica, guía y correo.
 - **Marcar como pagado** permite registrar un pago externo solo si el pendiente carece de intentos, incluso rechazados. **Retirar pedido pendiente** elimina los pedidos sin intentos y archiva los demás. Si luego se aprueba el pago, el pedido reaparece.
 - Crear o retirar un pendiente no modifica inventario. Al aprobar, `descontar_stock_venta` descuenta por talla una sola vez. Si falla, conserva la venta pagada y recupera el descuento pendiente sin cobrar otra vez. Los pedidos entregados se conservan.
+
+## Transportadoras y rastreo
+
+**Fase 7 cerrada el 19 de diciembre de 2026.** Se desplegó con `3e8b640`. Supabase ya tiene instalados el SQL de [catálogo y migración histórica](scripts/sql/2026-12-19-transportadoras.up.sql) y el de [rastreo y correo](scripts/sql/2026-12-19-rastreo-correo.up.sql). **No volver a ejecutarlos.** La validación se hizo en local con datos ficticios: PostgreSQL 17 temporal, API simulada y vistas en Edge sin red.
+
+### Catálogo y despachos
+
+- `transportadoras` guarda un nombre único, un enlace HTTPS de rastreo opcional, el estado activa y las fechas de creación y actualización. El ID `0` es Domicilio Local y no se puede eliminar, desactivar ni renombrar. Los nombres Domicilio Local, Otro y Envia están reservados.
+- `ventas_realizadas.transportadora_id` es la fuente de verdad del despacho. `NULL` indica un pedido sin asignar, `0` un domicilio local y un valor positivo una empresa comercial. `empresa_envio` y `numero_guia` se conservan como historial.
+- En **Administración → Transportadoras** (`/admin/transportadoras`) crea, edita, activa o desactiva empresas y prueba el enlace. Desactivar conserva el historial y retira la empresa del selector de despachos. Los pedidos ya despachados siguen visibles.
+- En **Pedidos**, el despacho ofrece las empresas activas y la opción local. Al confirmar se guardan la empresa, la guía y el estado ENVIADO en una sola operación. El domicilio recibe una guía interna con prefijo `DOMICILIO-` que nunca se muestra al cliente.
+
+### Rastreo y correo
+
+- **Rastreo** (`/rastreo`) muestra la empresa y la guía, con un botón para copiarla. El enlace externo usa la URL vigente del catálogo, incluso si la empresa quedó inactiva. Sin URL válida se omite el botón.
+- El correo de despacho nacional guarda la URL al encolarse. Abre directamente la página de la transportadora y la guía se selecciona para copiarla y pegarla. Sin URL válida se omite ese botón.
+- Para comprobar la instalación, ejecuta los SELECT de solo lectura de [verificación del catálogo](scripts/sql/2026-12-19-verificar-transportadoras.sql) y [verificación de rastreo](scripts/sql/2026-12-19-verificar-rastreo-correo.sql).
+- Las reversiones de [rastreo](scripts/sql/2026-12-19-rastreo-correo.down.sql) y [catálogo](scripts/sql/2026-12-19-transportadoras.down.sql) requieren autorización y una ventana sin escrituras. Se ejecutan en ese orden, después de retirar los consumidores nuevos, y conservan la cola y el historial de pedidos.
 
 ## Correos de pedidos
 
@@ -180,6 +198,7 @@ node node_modules/eslint/bin/eslint.js modules/payments tests/payments
 - **Base temporal.** Instala PGlite según [la prueba de inventario](scripts/stock-migration.test.cjs) y ejecuta `node --test scripts/stock-migration.test.cjs tests/payments/history.test.cjs scripts/maintenance-migration.test.cjs`.
 - **Simulador.** En Windows con PostgreSQL 17, Next detenido y puerto 3000 libre, ejecuta `node scripts/davipay-local.mjs` y abre [el checkout local](http://127.0.0.1:3000/checkout). Usa `--check --browser-check` para automatizar el recorrido. Nunca cargues datos de prueba en Supabase.
 - **Pruebas específicas.** `node --test tests/payments/postgres-concurrency.test.mjs` requiere PostgreSQL 17 temporal. `node tests/payments/preview/smart-checkout.mjs` usa Edge sin red y Playwright Core en `%TEMP%/soft-checkout-preview`.
+- **Transportadoras.** `node --test tests/transportadoras-api.test.mjs` prueba las API con sesión y Supabase simulados. `node --test --test-concurrency=1 tests/transportadoras.test.mjs` requiere PostgreSQL 17 temporal y ensaya la migración y su reversión. `node tests/transportadoras-panel.mjs` usa Edge sin red y Playwright Core en la ubicación anterior. La cola con el catálogo se verifica dentro de `tests/payments/postgres-concurrency.test.mjs` mediante [events.mjs](tests/notifications/events.mjs).
 
 Para correo, usa una sesión de PowerShell sin variables de producción. Las pruebas usan datos ficticios, PostgreSQL 17 temporal y Edge sin red con Playwright Core en la ubicación anterior.
 

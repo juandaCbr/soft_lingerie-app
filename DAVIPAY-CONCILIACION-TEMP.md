@@ -1,7 +1,7 @@
-<!-- Conciliación DaviPay. Operación de Smart Checkout, Apify y PostgreSQL SC1. Preparación local sin datos privados ni autorización de ejecución. -->
+<!-- Conciliación DaviPay. Operación de Smart Checkout, Apify y PostgreSQL SC1. Sin datos privados. La recuperación de un pedido exige autorización individual. -->
 # DaviPay · Aprobación con cambio de identificador
 
-**Estado · 19 dic 2026.** Desarrollo local sobre b24ec4a. Pasaron 47 pruebas de flujo, 82 de pagos y 25 de PostgreSQL 17 temporal. Edge sin red verificó el retorno, TypeScript y ESLint pasaron. El diagnóstico SQL se ensayó antes y después de la conciliación ficticia. Sin acceso a producción, sin dinero ni mensajes reales. El caso real sigue pendiente de verificación y autorización independientes.
+**Estado · 19 dic 2026.** Corrección publicada en `3e8b640` y desplegada. Migración instalada en Supabase: no repetir. El caso real se concilió con autorización del propietario, tras confirmar un único abono en el panel comercial. La venta quedó APROBADO, el intento APPROVED sin revisión y con ambos identificadores en el historial, el inventario quedó descontado, los dos avisos resueltos y hubo un único correo de compra en ENVIADO. La comprobación se hizo antes y después con el SELECT agregado. La regla general sobre cambios de identificador sigue sin confirmar con el proveedor. Otro caso exige este mismo procedimiento con autorización individual: no existe sustitución automática.
 
 ## Resultado de la auditoría
 
@@ -47,6 +47,6 @@ node --env-file=.env --conditions=react-server --import tsx scripts/conciliar-da
 7. **Interrupción**. Consultar primero, sin bandera y con la versión original. Si devuelve continuacion=true, el registro se guardó y puede retomarse tras revisar el estado y obtener permiso. Si indica ya_finalizada, no repetir. Un cambio de evidencia, versión inesperada, otra reserva, error o falta de stock requiere revisión. No editar filas ni limpiar alertas manualmente.
 8. **[Reversión](scripts/sql/rollback/2026-12-19-conciliacion-davipay.sql)** con autorización y sin escrituras concurrentes. Sin uso retira las estructuras. Con historial deshabilita nuevas conciliaciones y conserva el cierre y la protección de identidades. No reejecutar la migración sobre estructuras conservadas. No revierte ventas, correos o inventario.
 
-**Actualización del propietario.** Migración ejecutada en Supabase. No repetir. El diagnóstico previo confirmó un intento pendiente en versión 2, importe coincidente, una identidad registrada, dos avisos estables en revisión y cero conciliaciones o correos de compra. La venta sigue pendiente sin descuento de inventario. Antes de conciliar, volver a comprobar el estado y confirmar un único cobro.
+**Cierre del caso · 19 dic 2026.** La migración se ejecutó en Supabase y no debe repetirse. El diagnóstico previo confirmó un intento pendiente en versión 2, importe coincidente, una identidad registrada, dos avisos estables en revisión y cero conciliaciones o correos de compra. Tras publicar, desplegar y verificar de nuevo el detalle, el propietario autorizó la conciliación individual. El resultado fue una sola aprobación, un aviso interno aceptado y ambos avisos resueltos.
 
-Pendientes de autorización expresa el commit, el push, el despliegue y la conciliación real.
+Queda por decidir si este procedimiento pasa a README.md y AGENTS.md antes de retirar este archivo temporal. Sin commit, push, despliegue ni conciliación pendientes.

@@ -1,7 +1,7 @@
-<!-- Posmigración y fase 6 de correo. Reglas para trabajar con Next.js, Supabase, DaviPay y PM2. Proteger datos históricos y respetar autorizaciones. -->
+<!-- Posmigración, correo y fase 7 de transportadoras. Reglas para trabajar con Next.js, Supabase, DaviPay y PM2. Proteger datos históricos y respetar autorizaciones. -->
 # AGENTS.md — Soft Lingerie
 
-Consulta solo las secciones necesarias del [manual técnico](README.md). Para pagos revisa [el flujo](README.md#pagos-davipay), [las reglas de pedidos](README.md#pedidos-e-inventario) y los requisitos SQL al inicio del manual.
+Consulta solo las secciones necesarias del [manual técnico](README.md). Para pagos revisa [el flujo](README.md#pagos-davipay), [las reglas de pedidos](README.md#pedidos-e-inventario), [las de transportadoras](README.md#transportadoras-y-rastreo) y los requisitos SQL al inicio del manual.
 
 ## Alcance y autorizaciones
 
@@ -29,6 +29,15 @@ Consulta solo las secciones necesarias del [manual técnico](README.md). Para pa
 - `descontar_stock_venta` bloquea la venta, llama a `descontar_stock_pedido` y marca `stock_descontado` en la misma transacción. Una línea fallida revierte todo el descuento. Reintentar con la marca activa nunca debe duplicarlo.
 - `producto_tallas.stock_talla` es la fuente de verdad. Aplica diferencias por talla y ejecuta `recalcular_stock_producto`. Evita reemplazos masivos y escrituras directas del agregado desde el formulario.
 - Usa `/api/admin/venta-marcar-pagada` y `/api/admin/venta-eliminar-pendiente`. Conserva el historial de intentos y la visibilidad de aprobaciones tardías en Realtime. Eliminar pedidos nunca repone stock.
+
+## Transportadoras y rastreo
+
+- Consulta [la operación](README.md#transportadoras-y-rastreo). Los SQL de catálogo y de rastreo ya están instalados. No repetirlos ni reencolar despachos.
+- `transportadoras` es el catálogo: nombre único, URL HTTPS opcional y estado activa. El ID `0` es Domicilio Local y no se elimina, desactiva ni renombra. Usa `DOMICILIO_LOCAL_ID` y comprueba la nulidad de la FK. No existe API de eliminación.
+- `ventas_realizadas.transportadora_id` es la fuente de verdad: `NULL` sin asignar, `0` local y positivo comercial. Nunca uses `0` como valor por defecto. Conserva `empresa_envio` y `numero_guia`, y deriva el nombre del catálogo en escrituras nuevas.
+- Valida nombre y enlace con `modules/transportadoras/catalogo.ts` en servidor y al renderizar. Valida la guía nacional con `modules/transportadoras/despacho.ts`. Sin API ni scraping de transportadoras.
+- Despacha solo mediante `/api/admin/despachos`. El disparador `asignar_transportadora` revalida empresa activa, pago aprobado, ciudad y guía, y mantiene coherentes la FK y el nombre. Mantén la acción local con ID `0` y nunca muestres la guía `DOMICILIO-`.
+- Centraliza el enlace en el catálogo. La web consulta la RPC `url_rastreo_transportadora` y el evento de despacho guarda la URL al encolarse. Sin URL válida omite el botón externo.
 
 ## Correos de pedidos
 

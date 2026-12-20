@@ -43,6 +43,7 @@ Consulta solo las secciones necesarias del [manual técnico](README.md). Para pa
 
 - Consulta [operación y límites](README.md#correos-de-pedidos) y [pruebas locales](README.md#pruebas-locales). Los SQL de cola, administración y eventos ya están instalados. No repetirlos ni generar correos retroactivos.
 - Conserva el disparador transaccional `eventos_correo_venta` y la unicidad por venta y evento, con un solo despacho entre ambas modalidades. No envíes SMTP desde las rutas de pago, el panel de pedidos ni el disparador. Mantén separados los avisos internos de venta.
+- El saludo de los cuatro correos usa solo el primer nombre de `cliente` en la instantánea del evento, en negrita con el color primario. Si falta o no es válido, omítelo sin usar `field` para no bloquear eventos anteriores. No consultes datos del cliente al renderizar.
 - Usa `app/lib/mail-config.ts` y `modules/notifications/` en servidor para configuración, cola, renderizado y envío. Protege la API con `assertAdminSession` antes de obtener el cliente privilegiado. No expongas destinatarios, datos del pedido ni errores crudos en listados o registros.
 - Comprueba la cuota antes de reservar, valida el bloqueo al finalizar y conserva el historial. Una aceptación incierta o reserva vencida pasa a REVISION. No fuerces reenvíos. Mantén el aviso a 60 y la pausa a 80 en 24 horas.
 - Prueba localmente con datos ficticios y SMTP simulado. Cada envío real de prueba requiere autorización expresa, modo de prueba y destino fijado en servidor. Nunca uses pedidos reales para probar.

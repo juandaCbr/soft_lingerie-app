@@ -83,6 +83,8 @@ Supabase ya tiene instalados los SQL de [cola](scripts/sql/2026-12-18-notificaci
 
 Hay un solo correo por venta y evento. Ambos despachos comparten la misma restricción. Se respeta el orden por venta. Eliminar una venta conserva el historial y el siguiente ciclo de reserva cancela los pendientes sin venta.
 
+Los cuatro correos abren el cuerpo con un saludo al primer nombre del cliente (`Hola, Emerson`), en negrita con el color primario, entre la referencia del pedido y el mensaje. El nombre sale del campo `cliente` de la instantánea del evento y se omite si falta o no es válido. La función de eventos actualizada quedó instalada en Supabase con [saludo-correo.up.sql](scripts/sql/2026-12-19-saludo-correo.up.sql). **No volver a ejecutarla.** La comprobación [verificar-saludo-correo.sql](scripts/sql/2026-12-19-verificar-saludo-correo.sql) debe devolver tres valores verdaderos. La [reversión](scripts/sql/2026-12-19-saludo-correo.down.sql) solo se aplica antes de revertir la migración de rastreo. Los eventos ya encolados sin nombre salen sin saludo y no se reenvían.
+
 ### Administración y diagnóstico
 
 En **Administración → Correos de pedidos** (`/admin/notificaciones`) consulta el historial por estado y tipo, revisa la cuota y configura asunto, prioridad e intentos. La prioridad 1 se atiende primero. Desactivar un tipo omite eventos nuevos y pausa sus pendientes, lo que puede bloquear eventos posteriores del mismo pedido. La vista previa usa datos ficticios y el asunto guardado.

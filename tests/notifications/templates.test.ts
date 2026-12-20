@@ -2,10 +2,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { renderNotification } from '@/modules/notifications/templates';
+import { normalizeNombreCliente } from '@/app/lib/utils';
 
 const product = { nombre: 'Prenda <especial>', color: 'Marfil', talla: 'M', cantidad: 2,
   precio_unitario: 35000, thumb: '/uploads/productos/12/prenda-thumb.webp' };
-const datos = { referencia: 'PRUEBA & 123', cliente: 'Emerson Pérez', direccion: 'Dirección ficticia, Valledupar',
+const datos = { referencia: 'PRUEBA & 123', cliente: normalizeNombreCliente('Emerson Pérez'), direccion: 'Dirección ficticia, Valledupar',
   productos: [product, { ...product, thumb: 'https://example.invalid/a.webp' }],
   envio: 6000, total: 146000, transportadora: 'Transportadora ficticia', guia: 'ABC123' };
 const base = { id: 1, bloqueo_id: 'local', destinatario: 'cliente@example.invalid', asunto: 'Pedido', datos };
@@ -72,17 +73,21 @@ test('el saludo usa solo el primer nombre y tolera datos ausentes o inválidos',
     assert.match(text, /Hola, Emerson/);
     assert.doesNotMatch(html + text, /Pérez/);
   }
-  for (const value of [undefined, null, '', '   ', ' \u0007\u200b ']) {
+  for (const value of [undefined, null, '', '   ', ' \u0007\u200b ', 123, {}, '123 Pérez',
+    'cliente@example.invalid', 'Ana<script>', 'https://example.org']) {
     const { html, text } = await nombre(value);
     assert.doesNotMatch(html + text, /Hola, /);
     assert.match(text, /Recibimos tu pago/);
   }
-  const escaped = await nombre('Ana<script>');
-  assert.match(escaped.html, /Hola, (?:<!-- -->)?Ana&lt;script&gt;/);
-  assert.ok(!escaped.html.includes('<script>'));
+  for (const [entrada,esperado] of [['MARÍA-JOSÉ LÓPEZ','María-José'],['D’ANGELO RUIZ','D’Angelo'],
+    ['a\u0301NGELA'.toUpperCase(),'Ángela'],['maría pérez','María'],['DeAnna Ruiz','DeAnna']]) {
+    const {html,text} = await nombre(entrada);
+    assert.ok(html.includes(esperado));
+    assert.ok(text.includes('Hola, '+esperado));
+  }
   const long = await nombre('A'.repeat(60));
-  assert.ok(long.text.includes('Hola, ' + 'A'.repeat(40)));
-  assert.ok(!long.text.includes('A'.repeat(41)));
+  assert.ok(long.text.includes('Hola, A' + 'a'.repeat(39)));
+  assert.ok(!long.text.includes('A' + 'a'.repeat(40)));
 });
 
 test('rechaza datos incompletos y versiones desconocidas', async () => {

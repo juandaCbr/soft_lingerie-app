@@ -33,7 +33,12 @@ function nombreSaludo(data: Fields) {
   const value = data.cliente;
   if (typeof value !== 'string') return null;
   const first = value.normalize('NFC').replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim().split(/\s+/)[0] ?? '';
-  return first ? Array.from(first).slice(0, 40).join('') : null;
+  // Omitir datos de contacto, etiquetas y valores que no parezcan un nombre.
+  if (!/^\p{L}[\p{L}\p{M}]*(?:[-'’‐‑]\p{L}[\p{L}\p{M}]*)*$/u.test(first)) return null;
+  const corto = Array.from(first).slice(0, 40).join('');
+  // El checkout guarda mayúsculas sostenidas. Respetar las mayúsculas internas de nombres históricos.
+  if (corto !== corto.toLocaleUpperCase('es-CO') && corto !== corto.toLocaleLowerCase('es-CO')) return corto;
+  return corto.toLocaleLowerCase('es-CO').replace(/(^|[-'’‐‑])\p{L}/gu, inicio => inicio.toLocaleUpperCase('es-CO'));
 }
 
 // No cargar recursos externos ni incluir imágenes en el cuerpo del mensaje.

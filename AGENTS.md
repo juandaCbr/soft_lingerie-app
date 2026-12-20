@@ -7,6 +7,7 @@
 - Exige permiso expreso por acción para commit, push, merge, cambio de fase, Supabase, SQL, despliegue o intervención en producción. Publica solo lo solicitado. No repitas piloto, apertura ni migraciones instaladas.
 - Confirma entorno antes de desarrollo o compilación. Verifica correcciones con [pruebas locales](README.md#pruebas-locales). Resume resultados y pendientes.
 - Nunca publiques `.env`, credenciales, tarjetas, códigos, tokens, avisos crudos, URL de confirmación ni respuestas completas del proveedor.
+- No modifiques ni sustituyas `~/htdocs/deploy.sh` sin autorización expresa específica. Conserva un único respaldo `soft-lingerie.com.old`. Prohibidos los respaldos acumulativos. Tras cada [despliegue](README.md#despliegue) verifica estado y directorio real de los tres procesos PM2 antes de darlo por cerrado.
 
 ## Desarrollo
 

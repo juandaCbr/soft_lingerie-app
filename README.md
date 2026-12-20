@@ -116,23 +116,34 @@ Comprueba en privado que `/checkout` redirija a `/mantenimiento`. Revisa `config
 
 ## Despliegue
 
-Contabo como `soft-lingerie`, solo con autorización, `main` publicado y SQL verificado por separado.
+En Contabo conserva únicamente `soft-lingerie.com.old` como respaldo de la aplicación. No acumules copias por fecha o etapa. Modificar o sustituir `~/htdocs/deploy.sh` requiere autorización expresa independiente del permiso para desplegar.
+
+El script original elimina el respaldo anterior, mueve la aplicación a `.old`, clona el repositorio, copia `.env` y mueve `uploads` a la nueva carpeta antes de compilar. **Solo reinicia la web.** No hay recuperación automática. Si falla, localiza las imágenes y verifica ambas carpetas antes de reintentar para evitar perder la versión anterior.
+
+Ejecuta como `soft-lingerie` solo con autorización, `main` publicado y SQL verificado por separado. El script usa rutas relativas.
 
 ```bash
-cd ~/htdocs
-./deploy.sh
+cd ~/htdocs && ./deploy.sh
 ```
 
-Si hay cambios compila un clon, conserva `.env` y `uploads`, activa y verifica PM2. Ante fallo de activación intenta restaurar. Protege `~/htdocs/soft-backup-*` y vigila espacio.
+Tras cada despliegue comprueba la versión, el estado en PM2 y el directorio real de cada proceso.
 
 ```bash
 cd ~/htdocs/soft-lingerie.com
 git status -sb
 git log -1 --oneline
 npx pm2 list
+for servicio in soft-lingerie soft-lingerie-davipay soft-lingerie-correo; do
+  pid=$(npx pm2 pid "$servicio")
+  if [[ "$pid" =~ ^[1-9][0-9]*$ ]] && ruta=$(readlink "/proc/$pid/cwd"); then
+    printf '%s  %s\n' "$servicio" "$ruta"
+  else
+    echo "Revisar PID o directorio de $servicio"
+  fi
+done
 ```
 
-Verifica versión y procesos `soft-lingerie`, `soft-lingerie-davipay` y `soft-lingerie-correo` en línea. Confirma aparte si el script reinició correo para cargar cambios.
+Los tres deben estar `online` en `/home/soft-lingerie/htdocs/soft-lingerie.com`. DaviPay y correo pueden seguir en `.old` o en una ruta `(deleted)` aunque figuren activos. Si falta un proceso o la ruta difiere, detente antes de otra rotación. Solicita permiso para recuperar o reiniciar solo los afectados y repite la comprobación.
 
 ## Diagnóstico de pagos
 

@@ -61,7 +61,8 @@ export default function CheckoutPage() {
   });
 
   const ciudadesDisponibles = COLOMBIA_COMPLETA[formData.departamento] || [];
-  const costoEnvio = getCostoEnvioCheckout(formData.ciudad);
+  // La cotización definitiva repite esta regla con los nombres del catálogo en servidor.
+  const costoEnvio = getCostoEnvioCheckout(formData.ciudad, cart);
   const totalConEnvio = totalPrice + costoEnvio;
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {

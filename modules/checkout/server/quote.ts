@@ -15,8 +15,7 @@ export async function quoteOrder(db: SupabaseClient, lines: Line[], city: string
   if (error) throw new Error('No se pudo consultar el catálogo');
   const seen = new Set<string>();
   const detalle: Record<string, unknown>[] = [];
-  const shipping = getCostoEnvioCheckout(city);
-  let total = shipping;
+  let total = 0;
   for (const line of lines) {
     const p = data?.find(item => String(item.id) === String(line?.id));
     const qty = Number(line?.quantity);
@@ -34,6 +33,9 @@ export async function quoteOrder(db: SupabaseClient, lines: Line[], city: string
       talla_id: size?.talla_id ?? null, talla: size?.tallas ?? null, color: p.producto_colores?.[0]?.colores ?? null,
       imagenes_locales: p.imagenes_locales, es_envio: false });
   }
+  // Usar los nombres recuperados de productos, nunca datos del navegador, para la exención.
+  const shipping = getCostoEnvioCheckout(city, detalle);
+  total += shipping;
   detalle.push({ nombre: 'ENVIO (INCLUIDO)', precio: shipping, quantity: 1, es_envio: true, metodo: 'INCLUIDO' });
   return { amount: cop(total), detalle };
 }

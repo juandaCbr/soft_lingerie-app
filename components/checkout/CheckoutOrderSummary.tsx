@@ -1,3 +1,5 @@
+// Fase 7. Resumen visual del checkout; depende de la cotización recibida por props.
+// Solo presenta importes: la página y el servidor calculan envío y total.
 import { getProductoImage, withSupabaseListThumbnailParams } from "@/app/lib/image-helper";
 import type { CheckoutCartLine } from "./checkout-types";
 
@@ -62,7 +64,9 @@ export function CheckoutOrderSummary({
           </div>
           <div className="flex items-center justify-between text-[15px]">
             <span className="flex items-center gap-2 text-ink/65">Envío</span>
-            <span className="font-semibold tabular-nums">${costoEnvio.toLocaleString("es-CO")}</span>
+            <span className="font-semibold tabular-nums">
+              {costoEnvio === 0 ? "Gratis" : `$${costoEnvio.toLocaleString("es-CO")}`}
+            </span>
           </div>
           <div className="mt-2 rounded-[1.5rem] bg-ink p-5 text-white">
             <p className="mb-1 text-sm font-semibold text-brand-accent">Total a pagar ahora</p>

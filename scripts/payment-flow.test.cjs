@@ -1,3 +1,4 @@
+// Fase 7. Verificar envío gratis del producto de prueba con catálogo simulado y sin cobros.
 // Conciliación DaviPay. Probar cambios de ID con Supabase y Apify simulados, sin red ni cobros.
 // Posmigración DaviPay. Simular la RPC de limpieza sin conectar a Supabase ni alterar ventas.
 // L4. Retirar bloques históricos sin cambiar el flujo activo.
@@ -182,6 +183,40 @@ test('checkout calcula precios y envío desde el servidor y crea cookie HttpOnly
   assert.match(res.headers.get('set-cookie'), /HttpOnly/);
   assert.equal(h.state.writes[0].value.estado_pago, 'PENDIENTE');
   assert.equal(h.state.calls.length, 0);
+});
+test('checkout exime solo al producto de prueba y cotiza con el nombre del catálogo', async () => {
+  const prueba = { ...product, nombre: 'Producto de prueba' };
+  const regular = { ...product, id: 2, nombre: 'Conjunto regular',
+    producto_tallas: [{ talla_id: 3, stock_talla: 3, tallas: { id: 3, nombre: 'M' } }] };
+  const lineRegular = { id: 2, quantity: 1, talla_id: 3, precio: 35000 };
+  for (const [ciudad, departamento, envioNormal] of [
+    ['Valledupar', 'Cesar', 6000], ['Cali', 'Valle del Cauca', 19900],
+  ]) {
+    const solo = smartHarness({}, { DAVIPAY_PAYMENT_MODE: 'test' });
+    solo.state.productos = [prueba];
+    const resSolo = await solo.load('app/api/checkout/order/route.ts').POST(request({
+      formData: { ...form, ciudad, departamento }, lines: [line],
+    }));
+    assert.equal(resSolo.status, 200);
+    assert.equal((await resSolo.json()).total, 35000);
+    assert.equal(solo.state.writes[0].value.detalle_compra.find(item => item.es_envio).precio, 0);
+
+    const mixto = smartHarness({}, { DAVIPAY_PAYMENT_MODE: 'test' });
+    mixto.state.productos = [prueba, regular];
+    const resMixto = await mixto.load('app/api/checkout/order/route.ts').POST(request({
+      formData: { ...form, ciudad, departamento }, lines: [line, lineRegular],
+    }));
+    assert.equal(resMixto.status, 200);
+    assert.equal((await resMixto.json()).total, 70000 + envioNormal);
+    assert.equal(mixto.state.writes[0].value.detalle_compra.find(item => item.es_envio).precio, envioNormal);
+  }
+
+  const manipulado = smartHarness({}, { DAVIPAY_PAYMENT_MODE: 'test' });
+  const resManipulado = await manipulado.load('app/api/checkout/order/route.ts').POST(request({
+    formData: form, lines: [{ ...line, nombre: 'Producto de prueba' }],
+  }));
+  assert.equal(resManipulado.status, 200);
+  assert.equal((await resManipulado.json()).total, 41000);
 });
 test('checkout rechaza cantidad negativa, precio manipulado, stock insuficiente y carrito vacío', async () => {
   for (const lines of [[{ ...line, quantity: -1 }], [{ ...line, precio: 1 }], [{ ...line, quantity: 4 }], [], [line, line]]) {

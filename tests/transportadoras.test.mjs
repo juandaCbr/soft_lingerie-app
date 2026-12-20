@@ -1,4 +1,4 @@
-// Fases 7.2 a 7.5. PostgreSQL 17 temporal para catálogo, despacho, rastreo y cola simulada. Solo localhost y datos ficticios.
+// Fases 7.2 a 7.5 y saludo. PostgreSQL 17 temporal para catálogo, despacho, rastreo y cola simulada. Solo localhost y datos ficticios.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, execFile } from 'node:child_process';
@@ -64,7 +64,7 @@ test('PostgreSQL temporal: transportadoras', async () => {
       create table ventas_realizadas(id int primary key, referencia_pedido text, estado_pago text,
         estado_logistico text, ciudad text, empresa_envio text, numero_guia text, stock_descontado boolean,
         referencia_wompi text, email_cliente text default 'demo@example.org',detalle_compra jsonb,
-        monto_total numeric default 100, direccion_envio text);
+        monto_total numeric default 100, direccion_envio text, nombre_cliente text);
       insert into ventas_realizadas
         select n,n::text,case when n<=119 then 'APROBADO' else 'PENDIENTE' end,
           case when n<=23 or n between 31 and 79 then 'ENTREGADO' when n<=119 then 'ENVIADO' else 'PREPARANDO' end,
@@ -109,6 +109,9 @@ test('PostgreSQL temporal: transportadoras', async () => {
     assert.equal(await query(read('verificar-rastreo-correo')),'t|t|t|t|t|t')
     assert.equal(await query('select count(*) from notificaciones_cola'),'0')
     await assert.rejects(query(read('rastreo-correo.up')), /Revisar versión/)
+    await query(read('saludo-correo.up'))
+    assert.equal(await query(read('verificar-saludo-correo')), 't|t|t')
+    await assert.rejects(query(read('saludo-correo.up')), /Revisar versión/)
     await assert.rejects(query(down),/posteriores/)
     for (const role of ['anon','authenticated']) {
       assert.equal(await query('set role '+role+'; select url_rastreo_transportadora(0) is null, url_rastreo_transportadora(-1) is null'),'t|t')
@@ -125,7 +128,7 @@ test('PostgreSQL temporal: transportadoras', async () => {
     await assert.rejects(query(down),/posteriores/)
     await query("delete from transportadoras where nombre='Demo'")
     await assert.rejects(query("begin; update transportadoras set activa=false where nombre='Envía'; insert into ventas_realizadas(id,estado_pago,estado_logistico,ciudad,empresa_envio,numero_guia) values (166,'APROBADO','ENVIADO','Bogotá','Envía','ABC')"),/incompatible/)
-    await query("insert into ventas_realizadas(id,referencia_pedido,estado_pago,estado_logistico,ciudad) values (164,'164','APROBADO','PREPARANDO','Bogotá'),(165,'165','APROBADO','PREPARANDO','Valledupar')")
+    await query("insert into ventas_realizadas(id,referencia_pedido,estado_pago,estado_logistico,ciudad,nombre_cliente) values (164,'164','APROBADO','PREPARANDO','Bogotá','Emerson Demo'),(165,'165','APROBADO','PREPARANDO','Valledupar',null)")
     const ship = "update ventas_realizadas set estado_logistico='ENVIADO',"
     await assert.rejects(query(ship+"empresa_envio='Otro',numero_guia='ABC' where id=164"),/incompatible/)
     await assert.rejects(query(ship+"transportadora_id=0,numero_guia='DOMICILIO-1' where id=164"),/incompatible/)
@@ -139,7 +142,7 @@ test('PostgreSQL temporal: transportadoras', async () => {
     assert.equal(await query("select count(*) from notificaciones_cola where venta=164 and tipo='DESPACHO_NACIONAL'"),'1')
     await query(ship+"transportadora_id=0,numero_guia='DOMICILIO-0002' where id=165")
     assert.equal(await query("select datos=jsonb_build_object('referencia','165') from notificaciones_cola where venta=165 and tipo='DESPACHO_LOCAL'"),'t')
-    assert.equal(await query("select datos=jsonb_build_object('referencia','164','transportadora','Envía','guia','ABC','url_rastreo','https://envia.co/') from notificaciones_cola where venta=164"),'t')
+    assert.equal(await query("select datos=jsonb_build_object('referencia','164','cliente','Emerson Demo','transportadora','Envía','guia','ABC','url_rastreo','https://envia.co/') from notificaciones_cola where venta=164"),'t')
     const carrier = await query("select transportadora_id from ventas_realizadas where id=164")
     assert.match(carrier,/^\d+$/)
     assert.equal(await query(`
@@ -176,6 +179,7 @@ test('PostgreSQL temporal: transportadoras', async () => {
       rollback;
     `),'Envía|f|ENTREGADO')
     assert.equal(await query("select count(*) from notificaciones_cola"),'2')
+    await query(read('saludo-correo.down'))
     await query(read('rastreo-correo.down'))
     assert.equal(await query(eventSource),previousEvents)
     assert.equal(await query("select datos->>'url_rastreo' from notificaciones_cola where venta=164"),'https://envia.co/')

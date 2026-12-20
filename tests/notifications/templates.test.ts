@@ -1,11 +1,11 @@
-// Fase 7.5. Verifica HTML, texto y compatibilidad de eventos de React Email. Sin red ni envíos.
+// Fase 7.5 y saludo. Verifica HTML, texto y compatibilidad de eventos de React Email. Sin red ni envíos.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { renderNotification } from '@/modules/notifications/templates';
 
 const product = { nombre: 'Prenda <especial>', color: 'Marfil', talla: 'M', cantidad: 2,
   precio_unitario: 35000, thumb: '/uploads/productos/12/prenda-thumb.webp' };
-const datos = { referencia: 'PRUEBA & 123', direccion: 'Dirección ficticia, Valledupar',
+const datos = { referencia: 'PRUEBA & 123', cliente: 'Emerson Pérez', direccion: 'Dirección ficticia, Valledupar',
   productos: [product, { ...product, thumb: 'https://example.invalid/a.webp' }],
   envio: 6000, total: 146000, transportadora: 'Transportadora ficticia', guia: 'ABC123' };
 const base = { id: 1, bloqueo_id: 'local', destinatario: 'cliente@example.invalid', asunto: 'Pedido', datos };
@@ -17,6 +17,8 @@ for (const plantilla of ['compra_v1','despacho_nacional_v1','despacho_local_v1',
       assert.equal(value.includes('https://soft-lingerie.com/rastreo?ref=PRUEBA%20%26%20123'), plantilla !== 'despacho_nacional_v1');
       assert.ok(value.includes('https://wa.me/'));
       assert.doesNotMatch(value,/example\.invalid/);
+      assert.match(value, /Hola, (?:<!-- -->)?Emerson/);
+      assert.doesNotMatch(value, /Pérez/);
     }
     assert.ok(html.includes('https://soft-lingerie.com/logo.jpg'));
     assert.doesNotMatch(html, /<especial>/);
@@ -58,6 +60,29 @@ test('eventos antiguos y enlaces inválidos conservan la guía sin botón extern
     assert.match(text,/ABC123/);
     assert.doesNotMatch(html+text,/Rastrear mi envío|example.org|javascript:|href="#"/i);
   }
+});
+
+test('el saludo usa solo el primer nombre y tolera datos ausentes o inválidos', async () => {
+  const nombre = (cliente: unknown) => renderNotification({
+    ...base, plantilla: 'compra_v1', datos: { ...datos, cliente },
+  });
+  for (const value of ['  Emerson   Pérez  ', 'Emerson\u0007Pérez', 'Emerson\nPérez']) {
+    const { html, text } = await nombre(value);
+    assert.match(html, /Hola, (?:<!-- -->)?Emerson/);
+    assert.match(text, /Hola, Emerson/);
+    assert.doesNotMatch(html + text, /Pérez/);
+  }
+  for (const value of [undefined, null, '', '   ', ' \u0007\u200b ']) {
+    const { html, text } = await nombre(value);
+    assert.doesNotMatch(html + text, /Hola, /);
+    assert.match(text, /Recibimos tu pago/);
+  }
+  const escaped = await nombre('Ana<script>');
+  assert.match(escaped.html, /Hola, (?:<!-- -->)?Ana&lt;script&gt;/);
+  assert.ok(!escaped.html.includes('<script>'));
+  const long = await nombre('A'.repeat(60));
+  assert.ok(long.text.includes('Hola, ' + 'A'.repeat(40)));
+  assert.ok(!long.text.includes('A'.repeat(41)));
 });
 
 test('rechaza datos incompletos y versiones desconocidas', async () => {

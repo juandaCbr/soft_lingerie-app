@@ -1,4 +1,4 @@
-// Fase 7.6. Verificar la cola y el catálogo sobre la base UUID temporal de postgres-concurrency. Sin SMTP ni Supabase.
+// Fase 7.6 y saludo. Verificar la cola, el catálogo y el saludo sobre la base UUID temporal de postgres-concurrency. Sin SMTP ni Supabase.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
@@ -77,8 +77,9 @@ export async function verifyMailEvents(run, event) {
   assert.equal(await snapshot(),history);
   assert.equal(await migration('verificar-transportadoras').then(row=>row.split('|').slice(4).join('|')),'0|t|t|t|t|t|t');
   // Un cliente anterior aún escribe el nombre. El nuevo asigna la FK y envía la guía.
-  await server(`insert into ventas_realizadas(referencia_pedido,estado_pago,estado_logistico,ciudad,email_cliente,monto_total)
-    select ref,'APROBADO','PREPARANDO',ciudad,'test@example.invalid',7500
+  await server(`insert into ventas_realizadas(referencia_pedido,estado_pago,estado_logistico,ciudad,email_cliente,monto_total,nombre_cliente)
+    select ref,'APROBADO','PREPARANDO',ciudad,'test@example.invalid',7500,
+      case when ref='sinurl' then 'Emerson Demo' end
     from (values ('anterior','Bogotá'),('nueva','Bogotá'),('local','Valledupar'),('sinurl','Bogotá')) p(ref,ciudad)`);
   await change('anterior',"estado_logistico='ENVIADO',empresa_envio='Envia',numero_guia='ABC'");
   assert.deepEqual(await payload('anterior',2),{ referencia:'anterior',transportadora:'Envía',guia:'ABC' });
@@ -86,6 +87,10 @@ export async function verifyMailEvents(run, event) {
   await migration('rastreo-correo.up');
   assert.equal(await snapshot(),beforeMail);
   assert.equal(await migration('verificar-rastreo-correo'),'t|t|t|t|t|t');
+  await migration('saludo-correo.up');
+  assert.equal(await snapshot(),beforeMail);
+  assert.equal(await migration('verificar-saludo-correo'),'t|t|t');
+  await assert.rejects(migration('saludo-correo.up'),/Revisar versión/);
   const carrierId = await run("select id from transportadoras where nombre='Envía'");
   assert.match(carrierId,/^[1-9]\d*$/);
   const dispatch = `update ventas_realizadas set estado_logistico='ENVIADO',
@@ -103,12 +108,14 @@ export async function verifyMailEvents(run, event) {
   assert.equal(await count(),'9');
   await server("insert into transportadoras(nombre) values ('Prueba sin enlace')");
   await change('sinurl',"estado_logistico='ENVIADO',empresa_envio='Prueba sin enlace',numero_guia='ABC'");
-  assert.deepEqual(await payload('sinurl',2),{referencia:'sinurl',transportadora:'Prueba sin enlace',guia:'ABC'});
+  assert.deepEqual(await payload('sinurl',2),{referencia:'sinurl',cliente:'Emerson Demo',transportadora:'Prueba sin enlace',guia:'ABC'});
   await server("update transportadoras set activa=false where nombre='Prueba sin enlace'");
   await change('sinurl',"estado_logistico='ENTREGADO'");
   assert.equal(await count(),'11');
   assert.equal(await inventory(),initialStock);
   const finalEvents = await snapshot();
+  await migration('saludo-correo.down');
+  assert.equal(await snapshot(), finalEvents);
   await migration('rastreo-correo.down');
   assert.equal(await snapshot(),finalEvents);
   // 7.2 debe negarse a borrar el catálogo ampliado o sus referencias históricas.

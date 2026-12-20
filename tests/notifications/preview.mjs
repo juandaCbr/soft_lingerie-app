@@ -1,4 +1,4 @@
-// Fase 7.5. Revisar presentación y enlaces de React Email en Edge con Playwright, sin red ni envíos.
+// Fase 7.5 y saludo. Revisar presentación y enlaces de React Email en Edge con Playwright, sin red ni envíos.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -12,7 +12,7 @@ try {
   await page.route('**/*', route => route.abort());
   for (const plantilla of ['compra_v1','despacho_local_v1','despacho_nacional_v1','entrega_v1']) {
     const { html } = await renderNotification({ plantilla, asunto: 'Prueba', datos: {
-      referencia: 'PRUEBA'.repeat(12), direccion: 'Dirección ficticia', total: 96000, envio: 6000,
+      referencia: 'PRUEBA'.repeat(12), cliente: 'Emerson Demo', direccion: 'Dirección ficticia', total: 96000, envio: 6000,
       productos: [{ nombre: 'Ejemplo', cantidad: 2, precio_unitario: 45000, color: 'Rosa', talla: 'M' }],
       transportadora: 'Ejemplo', guia: 'ABC'.repeat(20), url_rastreo: 'https://example.org/rastreo',
     } });

@@ -2,14 +2,14 @@
  * Estilos globales de la tienda: tokens de marca, fuentes, utilidades propias (bg-cielo, grain)
  * y ajustes de base. 2026-12-18: cursor de puntero en todos los botones clicables (bloque @layer base).
  */
-@import "tailwindcss";
+@import 'tailwindcss';
 
 @theme {
-  --color-brand-background: #FFEEFF;
-  --color-brand-primary: #E5BED7;
-  --color-brand-secondary: #D1ABC4;
-  --color-brand-accent: #FFD7F1;
-  --color-brand-dark: #64435A;
+  --color-brand-background: #ffeeff;
+  --color-brand-primary: #e5bed7;
+  --color-brand-secondary: #d1abc4;
+  --color-brand-accent: #ffd7f1;
+  --color-brand-dark: #64435a;
 
   /* Letra pequeña legible: text-xs pasa de 12 px a 13 px en todo el sitio (antes costaba leerla) */
   --text-xs: 0.8125rem;
@@ -17,8 +17,8 @@
 
   /* Tokens de la home (rediseño): mismos tonos que ya usa el sitio */
   --color-ink: #4a1d44;
-  --color-cream: #fdf8f6;
-  --color-blush: #f2e1d9;
+  --color-cream: #fff7ff;
+  --color-blush: #f0d9f2;
 
   /* Entrada del hero en CSS: corre desde el primer pintado (sin esperar JS ni ocultar el H1) */
   --animate-fade-up: fade-up 1s cubic-bezier(0.16, 1, 0.3, 1) both;
@@ -65,7 +65,6 @@
       transform: none;
     }
   }
-
 }
 
 /* Lenis (scroll suave de la home) */
@@ -89,26 +88,47 @@ html.lenis body {
 
 /* Cielo rosa de la marca (hero, encabezados de página y menú móvil). Un solo lugar para cambiarlo */
 @utility bg-cielo {
-  background-image: radial-gradient(130% 90% at 50% 0%, #d7a9c7 0%, #e5bed7 38%, #f2cbe2 72%, #f6d6e9 100%);
+  background-image: radial-gradient(
+    130% 90% at 50% 0%,
+    #d7a9c7 0%,
+    #e5bed7 38%,
+    #f2cbe2 72%,
+    #f6d6e9 100%
+  );
 }
 
 /* Palabra de marca: blanco que se desvanece hacia abajo, como el título del hero */
 .text-wordmark {
-  background-image: linear-gradient(180deg, #ffffff 0%, rgb(255 255 255 / 0.92) 45%, rgb(255 255 255 / 0.2) 100%);
+  background-image: linear-gradient(
+    180deg,
+    #ffffff 0%,
+    rgb(255 255 255 / 0.92) 45%,
+    rgb(255 255 255 / 0.2) 100%
+  );
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 /* Variante del hero: el mismo blanco que se desvanece, pero más opaco abajo para que SOFT se lea sobre la foto */
 .text-wordmark-hero {
-  background-image: linear-gradient(180deg, #ffffff 0%, rgb(255 255 255 / 0.97) 50%, rgb(255 255 255 / 0.66) 100%);
+  background-image: linear-gradient(
+    180deg,
+    #ffffff 0%,
+    rgb(255 255 255 / 0.97) 50%,
+    rgb(255 255 255 / 0.66) 100%
+  );
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 /* Variante para fondos claros: rosa de marca que se desvanece */
 .text-wordmark-blush {
-  background-image: linear-gradient(180deg, #e5bed7 0%, rgb(229 190 215 / 0.75) 50%, rgb(229 190 215 / 0) 100%);
+  background-image: linear-gradient(
+    180deg,
+    #e5bed7 0%,
+    rgb(229 190 215 / 0.75) 50%,
+    rgb(229 190 215 / 0) 100%
+  );
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -126,7 +146,7 @@ html.lenis body {
   isolation: isolate;
 }
 .grain::after {
-  content: "";
+  content: '';
   position: absolute;
   inset: 0;
   z-index: 1;
@@ -136,7 +156,8 @@ html.lenis body {
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
 }
 
-html, body {
+html,
+body {
   max-width: 100vw;
   overflow-x: hidden;
   margin: 0;
@@ -155,11 +176,11 @@ html, body {
    Los :disabled quedan excluidos y conservan su cursor nativo. */
 @layer base {
   button:not(:disabled),
-  input[type="submit"]:not(:disabled),
-  input[type="button"]:not(:disabled),
-  input[type="reset"]:not(:disabled),
-  input[type="file"]:not(:disabled),
-  [role="button"]:not(:disabled) {
+  input[type='submit']:not(:disabled),
+  input[type='button']:not(:disabled),
+  input[type='reset']:not(:disabled),
+  input[type='file']:not(:disabled),
+  [role='button']:not(:disabled) {
     cursor: pointer;
   }
 }
@@ -172,7 +193,7 @@ html {
   touch-action: manipulation;
 }
 @media (pointer: coarse) {
-  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
   select,
   textarea {
     font-size: max(16px, 1em);
@@ -195,7 +216,7 @@ input::-webkit-inner-spin-button {
   margin: 0;
 }
 
-input[type=number] {
+input[type='number'] {
   -moz-appearance: textfield;
 }
 

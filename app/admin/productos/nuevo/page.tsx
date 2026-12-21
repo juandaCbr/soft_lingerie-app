@@ -1,5 +1,6 @@
 "use client";
 
+// Fase 7. Alta de productos con Supabase Storage; conserva el flujo existente de imágenes y publicación.
 import { useState, useEffect } from 'react';
 import { supabase } from '@/app/lib/supabase';
 import { useRouter } from 'next/navigation';
@@ -280,7 +281,7 @@ const handleTallaToggle = (id: string) => {
   };
 
   return (
-    <div className="min-h-screen bg-[#fdf8f6] p-4 md:p-8 text-[#4a1d44]">
+    <div className="min-h-screen bg-cream p-4 md:p-8 text-[#4a1d44]">
       <div className="max-w-2xl mx-auto">
         <button onClick={() => router.push('/admin')} className="flex items-center gap-3 mb-6 group">
           <div className="p-2 bg-white rounded-full shadow-sm group-hover:shadow-md transition-all">

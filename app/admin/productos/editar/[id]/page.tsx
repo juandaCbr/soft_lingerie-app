@@ -1,5 +1,6 @@
 "use client";
 
+// Fase 7. Edición de productos con Supabase; mantiene las validaciones y la publicación existentes.
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { supabase } from '@/app/lib/supabase';
@@ -350,10 +351,10 @@ export default function EditarProductoPage() {
     }
   };
 
-  if (loading) return <div className="h-screen flex items-center justify-center bg-[#fdf8f6]"><Loader2 className="animate-spin text-[#4a1d44]" size={40} /></div>;
+  if (loading) return <div className="h-screen flex items-center justify-center bg-cream"><Loader2 className="animate-spin text-[#4a1d44]" size={40} /></div>;
 
   return (
-    <div className="min-h-screen bg-[#fdf8f6] p-4 pb-24 text-[#4a1d44]">
+    <div className="min-h-screen bg-cream p-4 pb-24 text-[#4a1d44]">
       <div className="max-w-2xl mx-auto">
         <header className="flex items-center gap-4 mb-8">
           <Link href="/admin/productos" className="p-3 bg-white rounded-2xl shadow-sm border border-[#4a1d44]/10"><ArrowLeft size={20} /></Link>

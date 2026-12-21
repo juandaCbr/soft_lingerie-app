@@ -1,5 +1,6 @@
 "use client";
 
+// Fase 7. Gestión administrativa de colores; persiste en Supabase y conserva el editor actual.
 import { useEffect, useState, useCallback, useSyncExternalStore } from 'react';
 import { HexColorPicker } from 'react-colorful';
 import { supabase } from '@/app/lib/supabase';
@@ -278,7 +279,7 @@ export default function GestionColoresPage() {
   const conteoOcultos = colores.filter(c => !c.activo).length;
 
   return (
-    <div className="min-h-screen bg-[#fdf8f6] p-4 pb-24 text-[#4a1d44]">
+    <div className="min-h-screen bg-cream p-4 pb-24 text-[#4a1d44]">
       <div className="max-w-3xl mx-auto">
 
         {/* ── Header ─────────────────────────────────────────────── */}

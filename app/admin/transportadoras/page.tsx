@@ -111,7 +111,7 @@ export default function TransportadorasPage() {
     return () => controller.abort();
   }, [page,revision]);
 
-  return <main className="min-h-screen bg-[#fdf8f6] pt-16 text-[#4a1d44] md:pt-20">
+  return <main className="min-h-screen bg-cream pt-16 text-[#4a1d44] md:pt-20">
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-10">
       <Link href="/admin" className="inline-flex items-center gap-2 text-sm font-semibold"><ArrowLeft size={16} /> Panel administrativo</Link>
       <header className="flex flex-wrap items-center justify-between gap-5">

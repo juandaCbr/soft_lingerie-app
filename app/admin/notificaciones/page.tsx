@@ -71,7 +71,7 @@ export default function NotificationsPage() {
     finally { setBusy(false); }
   }
 
-  return <main className="min-h-screen bg-[#fdf8f6] pt-16 md:pt-20 text-[#4a1d44]">
+  return <main className="min-h-screen bg-cream pt-16 md:pt-20 text-[#4a1d44]">
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-10">
       <Link href="/admin" className="text-sm underline">Volver al panel</Link>
       <header className="flex flex-wrap items-center justify-between gap-3">

@@ -1,5 +1,6 @@
 "use client";
 
+// Fase 7. Reportes administrativos de ventas; consulta Supabase y calcula métricas en el cliente.
 import { useEffect, useState, useMemo } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/app/lib/supabase';
@@ -131,13 +132,13 @@ export default function EstadisticasPage() {
     }, [ventas]);
 
     if (loading) return (
-        <div className="min-h-screen bg-[#fdf8f6] flex items-center justify-center">
+        <div className="min-h-screen bg-cream flex items-center justify-center">
             <div className="animate-pulse text-[#4a1d44] font-black font-display uppercase">Procesando metricas...</div>
         </div>
     );
 
     return (
-        <div className="min-h-screen bg-[#fdf8f6] p-4 md:p-10 text-[#4a1d44]">
+        <div className="min-h-screen bg-cream p-4 md:p-10 text-[#4a1d44]">
             <div className="max-w-6xl mx-auto">
 
                 <header className="flex flex-col md:flex-row md:items-center justify-between gap-6 mb-10">

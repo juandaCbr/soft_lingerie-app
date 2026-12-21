@@ -230,10 +230,10 @@ function AdminPedidosContent() {
     [ventasFinales, page, pageSize],
   );
 
-  if (loading) return <div className="min-h-screen flex items-center justify-center bg-[#fdf8f6] font-display animate-pulse text-[#4a1d44]">Cargando gestión logística...</div>;
+  if (loading) return <div className="min-h-screen flex items-center justify-center bg-cream font-display animate-pulse text-[#4a1d44]">Cargando gestión logística...</div>;
 
   return (
-    <div className="min-h-screen bg-[#fdf8f6] p-4 md:p-10 text-[#4a1d44]">
+    <div className="min-h-screen bg-cream p-4 md:p-10 text-[#4a1d44]">
       <div className="max-w-7xl mx-auto pb-20">
 
         <button onClick={() => router.push('/admin')} className="flex items-center gap-3 text-[#4a1d44]/50 hover:text-[#4a1d44] transition-all mb-8 group">
@@ -601,7 +601,7 @@ export default function AdminPedidos() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen flex items-center justify-center bg-[#fdf8f6] font-display animate-pulse text-[#4a1d44]">
+        <div className="min-h-screen flex items-center justify-center bg-cream font-display animate-pulse text-[#4a1d44]">
           Cargando gestión logística...
         </div>
       }

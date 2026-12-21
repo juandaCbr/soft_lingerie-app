@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Panel de inventario: listado de productos, búsqueda/filtros, activar-ocultar en tienda,
+ * Fase 7. Panel de inventario: listado de productos, búsqueda/filtros, activar-ocultar en tienda,
  * duplicación vía /api/admin/producto-duplicate, y eliminación delegada a /api/admin/producto-delete.
  * La lista se sincroniza con Supabase Realtime en la tabla `productos` para reflejar cambios sin recargar.
  * 2026-12-18: "Ocultar/Mostrar" actúa sobre todo el `grupo_id` (visibilidad por producto) y revalida la
@@ -252,14 +252,14 @@ export default function GestionProductosPage() {
   // Pantalla de carga inicial
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#fdf8f6] flex items-center justify-center">
+      <div className="min-h-screen bg-cream flex items-center justify-center">
         <Loader2 className="animate-spin text-[#4a1d44]" size={40} />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#fdf8f6] pb-24 md:pb-8 p-4 md:p-8">
+    <div className="min-h-screen bg-cream pb-24 md:pb-8 p-4 md:p-8">
       <div className="max-w-6xl mx-auto">
 
         {/* Encabezado y controles principales */}

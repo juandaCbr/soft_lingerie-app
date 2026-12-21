@@ -23,7 +23,7 @@ export default async function PaymentHistoryPage({ searchParams }: {
   if (typeof pedido !== 'string' || !pedido.trim() || pedido.length > 128) notFound();
   if (!(await assertAdminSession()).ok) notFound();
   const client = getServiceClient();
-  const unavailable = <main className="p-10 pt-32" role="alert">No se pudo verificar el historial completo.
+  const unavailable = <main className="min-h-screen bg-cream p-10 pt-32" role="alert">No se pudo verificar el historial completo.
     <Link className="block underline" href="/admin/pedidos">Volver a pedidos</Link></main>;
   if (!client) return unavailable;
 
@@ -39,7 +39,7 @@ export default async function PaymentHistoryPage({ searchParams }: {
       data.some(t => !Array.isArray(t.eventos_pago) || t.eventos_pago.length !== t.version)) return unavailable;
   const status = paymentSummary(sale.data.estado_pago === 'APROBADO', sale.data.stock_descontado === true,
     data.map(t => ({ status: t.estado, review: t.en_revision })));
-  return <main className="mx-auto max-w-4xl space-y-5 px-4 pt-28 pb-12 text-ink wrap-anywhere">
+  return <main className="mx-auto min-h-screen max-w-4xl space-y-5 bg-cream px-4 pt-28 pb-12 text-ink wrap-anywhere">
     <Link className="underline" href="/admin/pedidos">Volver a pedidos</Link>
     <h1 className="text-3xl font-bold">Historial de pagos · {pedido}</h1>
     <p className="rounded-xl bg-blush p-4">{alerts[status]}</p>

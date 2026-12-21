@@ -1,10 +1,13 @@
 // Fase 7.3. Accesos del panel Next.js, incluidos correos y transportadoras. Cada API valida el perfil administrativo.
+// Las tarjetas presentacionales viven en AdminStatCard y AdminNavCard; este archivo conserva datos y navegación.
 'use client';
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/app/lib/supabase';
 import { MaintenanceControl } from '@/components/admin/MaintenanceControl';
+import { AdminStatCard, type AdminStatCardProps } from '@/components/admin/AdminStatCard';
+import { AdminNavCard, type AdminNavCardProps } from '@/components/admin/AdminNavCard';
 import {
   PlusCircle,
   ShoppingBag,
@@ -16,7 +19,6 @@ import {
   DollarSign,
   Award,
   Calendar,
-  ArrowRight,
   Palette,
 } from 'lucide-react';
 
@@ -28,6 +30,60 @@ interface Venta {
   estado_pago: string;
   detalle_compra: { nombre?: string; quantity?: number }[];
 }
+
+const accesosPrincipales: AdminNavCardProps[] = [
+  {
+    href: '/admin/productos/nuevo',
+    icon: PlusCircle,
+    title: 'Nuevo Producto',
+    description: 'Sube fotos y precios al catalogo.',
+  },
+  {
+    href: '/admin/pedidos',
+    icon: ShoppingBag,
+    title: 'Ventas Reales',
+    description: 'Gestiona pedidos en tiempo real.',
+  },
+  {
+    href: '/admin/productos',
+    icon: PackageOpen,
+    title: 'Inventario',
+    description: 'Edita stock y visibilidad de prendas.',
+  },
+  {
+    href: '/admin/estadisticas',
+    icon: BarChart3,
+    title: 'Análisis',
+    description: 'Graficas de rendimiento y crecimiento.',
+    variant: 'featured',
+    cta: 'Ver Reportes',
+  },
+];
+
+const accesosAjustes: AdminNavCardProps[] = [
+  {
+    href: '/admin/colores',
+    icon: Palette,
+    title: 'Colores',
+    description: 'Crea y gestiona la paleta de colores.',
+    size: 'compact',
+  },
+  {
+    href: '/admin/notificaciones',
+    icon: Mail,
+    title: 'Correos de pedidos',
+    description: 'Consulta envíos, cuota y plantillas.',
+    size: 'compact',
+  },
+  {
+    href: '/admin/transportadoras',
+    icon: Truck,
+    title: 'Transportadoras',
+    description: 'Gestiona empresas y links de rastreo.',
+    size: 'compact',
+    descriptionTone: 'regular',
+  },
+];
 
 export default function AdminDashboard() {
   const [stats, setStats] = useState({
@@ -117,6 +173,38 @@ export default function AdminDashboard() {
     };
   }, []);
 
+  const metricas: AdminStatCardProps[] = [
+    {
+      icon: DollarSign,
+      label: 'Ventas (30d)',
+      value: `$${stats.totalMes.toLocaleString('es-CO')}`,
+      description: 'Ingresos totales brutos del mes.',
+      tone: 'green',
+    },
+    {
+      icon: Calendar,
+      label: 'Ventas (7d)',
+      value: `$${stats.totalSemana.toLocaleString('es-CO')}`,
+      description: 'Flujo de caja de la ultima semana.',
+      tone: 'blue',
+    },
+    {
+      icon: TrendingUp,
+      label: 'Ticket Promedio',
+      value: `$${Math.round(stats.ticketPromedio).toLocaleString('es-CO')}`,
+      description: 'Gasto medio por cada clienta.',
+      tone: 'purple',
+    },
+    {
+      icon: Award,
+      label: 'Top Ventas',
+      value: stats.productoEstrella,
+      description: 'Articulo con mayor rotacion.',
+      tone: 'amber',
+      valueVariant: 'text',
+    },
+  ];
+
   return (
     <div className="min-h-screen bg-cream p-4 md:p-10 text-ink">
       <div className="max-w-6xl mx-auto">
@@ -129,110 +217,16 @@ export default function AdminDashboard() {
 
         {/* Resumen ejecutivo de metricas financieras */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-10">
-          <div className="bg-white p-6 rounded-4xl shadow-sm border border-ink/5">
-            <div className="flex items-center gap-3 mb-3">
-              <div className="p-2 bg-green-50 rounded-xl text-green-600">
-                <DollarSign size={20} />
-              </div>
-              <span className="text-[12px] font-black uppercase tracking-widest opacity-40">
-                Ventas (30d)
-              </span>
-            </div>
-            <p className="text-2xl font-black">${stats.totalMes.toLocaleString('es-CO')}</p>
-            <p className="text-[12px] mt-1 opacity-50">Ingresos totales brutos del mes.</p>
-          </div>
-
-          <div className="bg-white p-6 rounded-4xl shadow-sm border border-ink/5">
-            <div className="flex items-center gap-3 mb-3">
-              <div className="p-2 bg-blue-50 rounded-xl text-blue-600">
-                <Calendar size={20} />
-              </div>
-              <span className="text-[12px] font-black uppercase tracking-widest opacity-40">
-                Ventas (7d)
-              </span>
-            </div>
-            <p className="text-2xl font-black">${stats.totalSemana.toLocaleString('es-CO')}</p>
-            <p className="text-[12px] mt-1 opacity-50">Flujo de caja de la ultima semana.</p>
-          </div>
-
-          <div className="bg-white p-6 rounded-4xl shadow-sm border border-ink/5">
-            <div className="flex items-center gap-3 mb-3">
-              <div className="p-2 bg-purple-50 rounded-xl text-purple-600">
-                <TrendingUp size={20} />
-              </div>
-              <span className="text-[12px] font-black uppercase tracking-widest opacity-40">
-                Ticket Promedio
-              </span>
-            </div>
-            <p className="text-2xl font-black">
-              ${Math.round(stats.ticketPromedio).toLocaleString('es-CO')}
-            </p>
-            <p className="text-[12px] mt-1 opacity-50">Gasto medio por cada clienta.</p>
-          </div>
-
-          <div className="bg-white p-6 rounded-4xl shadow-sm border border-ink/5">
-            <div className="flex items-center gap-3 mb-3">
-              <div className="p-2 bg-amber-50 rounded-xl text-amber-600">
-                <Award size={20} />
-              </div>
-              <span className="text-[12px] font-black uppercase tracking-widest opacity-40">
-                Top Ventas
-              </span>
-            </div>
-            <p className="text-sm font-black truncate uppercase">{stats.productoEstrella}</p>
-            <p className="text-[12px] mt-1 opacity-50">Articulo con mayor rotacion.</p>
-          </div>
+          {metricas.map((metrica) => (
+            <AdminStatCard key={metrica.label} {...metrica} />
+          ))}
         </div>
 
         {/* Grid de navegacion funcional */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          <Link
-            href="/admin/productos/nuevo"
-            className="group bg-white p-8 rounded-4xl border border-ink/5 hover:border-ink/30 transition-all flex flex-col items-center text-center"
-          >
-            <div className="w-16 h-16 bg-[#fdf8f6] rounded-2xl flex items-center justify-center text-ink mb-6 group-hover:scale-110 transition-transform">
-              <PlusCircle size={32} strokeWidth={1.5} />
-            </div>
-            <h2 className="text-xl font-bold text-ink mb-2">Nuevo Producto</h2>
-            <p className="text-xs text-ink/60">Sube fotos y precios al catalogo.</p>
-          </Link>
-
-          <Link
-            href="/admin/pedidos"
-            className="group bg-white p-8 rounded-4xl border border-ink/5 hover:border-ink/30 transition-all flex flex-col items-center text-center"
-          >
-            <div className="w-16 h-16 bg-[#fdf8f6] rounded-2xl flex items-center justify-center text-ink mb-6 group-hover:scale-110 transition-transform">
-              <ShoppingBag size={32} strokeWidth={1.5} />
-            </div>
-            <h2 className="text-xl font-bold text-ink mb-2">Ventas Reales</h2>
-            <p className="text-xs text-ink/60">Gestiona pedidos en tiempo real.</p>
-          </Link>
-
-          <Link
-            href="/admin/productos"
-            className="group bg-white p-8 rounded-4xl border border-ink/5 hover:border-ink/30 transition-all flex flex-col items-center text-center"
-          >
-            <div className="w-16 h-16 bg-[#fdf8f6] rounded-2xl flex items-center justify-center text-ink mb-6 group-hover:scale-110 transition-transform">
-              <PackageOpen size={32} strokeWidth={1.5} />
-            </div>
-            <h2 className="text-xl font-bold text-ink mb-2">Inventario</h2>
-            <p className="text-xs text-ink/60">Edita stock y visibilidad de prendas.</p>
-          </Link>
-
-          {/* Boton de Estadisticas ya habilitado */}
-          <Link
-            href="/admin/estadisticas"
-            className="group bg-ink p-8 rounded-4xl transition-all hover:shadow-2xl hover:scale-[1.02] flex flex-col items-center text-center text-white"
-          >
-            <div className="w-16 h-16 bg-white/10 rounded-2xl flex items-center justify-center text-white mb-6 group-hover:scale-110 transition-transform">
-              <BarChart3 size={32} strokeWidth={1.5} />
-            </div>
-            <h2 className="text-xl font-bold mb-2">Análisis</h2>
-            <p className="text-xs text-white/60 mb-4">Graficas de rendimiento y crecimiento.</p>
-            <div className="mt-auto flex items-center gap-2 text-[12px] font-black uppercase tracking-widest opacity-80">
-              Ver Reportes <ArrowRight size={12} />
-            </div>
-          </Link>
+          {accesosPrincipales.map((acceso) => (
+            <AdminNavCard key={acceso.href} {...acceso} />
+          ))}
         </div>
 
         {/* Fila de Ajustes de la tienda — espacio para hasta 4 tarjetas en pantallas grandes */}
@@ -241,38 +235,9 @@ export default function AdminDashboard() {
             Ajustes de la Tienda
           </p>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <Link
-              href="/admin/colores"
-              className="group bg-white p-6 rounded-4xl border border-ink/5 hover:border-ink/30 transition-all flex flex-col items-center text-center hover:shadow-md"
-            >
-              <div className="w-12 h-12 bg-[#fdf8f6] rounded-2xl flex items-center justify-center text-ink mb-4 group-hover:scale-110 transition-transform">
-                <Palette size={24} strokeWidth={1.5} />
-              </div>
-              <h2 className="text-base font-bold text-ink mb-1">Colores</h2>
-              <p className="text-[12px] text-ink/50">Crea y gestiona la paleta de colores.</p>
-            </Link>
-
-            <Link
-              href="/admin/notificaciones"
-              className="group bg-white p-6 rounded-4xl border border-ink/5 hover:border-ink/30 transition-all flex flex-col items-center text-center hover:shadow-md"
-            >
-              <div className="w-12 h-12 bg-[#fdf8f6] rounded-2xl flex items-center justify-center text-ink mb-4 group-hover:scale-110 transition-transform">
-                <Mail size={24} strokeWidth={1.5} />
-              </div>
-              <h2 className="text-base font-bold text-ink mb-1">Correos de pedidos</h2>
-              <p className="text-[12px] text-ink/50">Consulta env?os, cuota y plantillas.</p>
-            </Link>
-
-            <Link
-              href="/admin/transportadoras"
-              className="group bg-white p-6 rounded-4xl border border-ink/5 hover:border-ink/30 transition-all flex flex-col items-center text-center hover:shadow-md"
-            >
-              <div className="w-12 h-12 bg-[#fdf8f6] rounded-2xl flex items-center justify-center text-ink mb-4 group-hover:scale-110 transition-transform">
-                <Truck size={24} strokeWidth={1.5} />
-              </div>
-              <h2 className="text-base font-bold text-ink mb-1">Transportadoras</h2>
-              <p className="text-[12px] text-ink/60">Gestiona empresas y enlaces de rastreo.</p>
-            </Link>
+            {accesosAjustes.map((acceso) => (
+              <AdminNavCard key={acceso.href} {...acceso} />
+            ))}
           </div>
         </div>
 

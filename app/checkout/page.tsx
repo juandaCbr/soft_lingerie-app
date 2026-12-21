@@ -1,3 +1,4 @@
+// Tras fase 7. Numeración visible de pedidos en Supabase. Conservar referencias de pago e historial.
 // L2. Reservar el envío en el pedido firmado sin pasar la ciudad al botón de pago.
 // L2. Registrar el pedido y abrir solo Smart Checkout con el total verificado en servidor.
 "use client";
@@ -46,6 +47,7 @@ export default function CheckoutPage() {
 
   const [loading, setLoading] = useState(false);
   const [preparandoPago, setPreparandoPago] = useState(false);
+  const [numeroPedido, setNumeroPedido] = useState<number | null>(null);
   const [referenciaUnica, setReferenciaUnica] = useState("");
 
   const [formData, setFormData] = useState<CheckoutFormData>({
@@ -134,6 +136,7 @@ export default function CheckoutPage() {
       setPilot(result.pilot===true);
       setLive(result.live===true);
       setQuoted(result.total);
+      setNumeroPedido(result.numeroPedido ?? null);
       setReferenciaUnica(result.reference);
 
       setPreparandoPago(true);
@@ -166,7 +169,7 @@ export default function CheckoutPage() {
               cartEmpty={cart.length === 0}
             />
           ) : (
-            <SmartCheckout live={live} pilot={pilot} reference={referenciaUnica} total={quoted} edit={()=>setPreparandoPago(false)}/>
+            <SmartCheckout numeroPedido={numeroPedido} live={live} pilot={pilot} reference={referenciaUnica} total={quoted} edit={()=>setPreparandoPago(false)}/>
           )}
         </div>
 

@@ -1,3 +1,4 @@
+// Tras fase 7. Numeración visible de pedidos en Supabase. Conservar referencias de pago e historial.
 // SC1. Simular mínimos y fallos de sesión con Apify y Supabase aislados. Nunca usar pagos reales.
 // Fase 7. Verificar envío gratis del producto de prueba con catálogo simulado y sin cobros.
 // Conciliación DaviPay. Probar cambios de ID con Supabase y Apify simulados, sin red ni cobros.
@@ -820,6 +821,9 @@ test('L3 panel y rastreo prefieren el pedido actual y conservan referencias hist
   const fields=camposRastreo.split(',');
   assert.ok(fields.includes('referencia_pedido') && fields.includes('referencia_wompi'));
   assert.ok(!fields.includes('email_cliente') && !fields.includes('telefono_cliente'));
+  assert.equal(referenciaPedido({numero_pedido:10001,referencia_pedido:ref}),'10001');
+  assert.equal(referenciaPedido({numero_pedido:null,referencia_pedido:ref}),ref);
+  assert.ok(camposRastreo.split(',').includes('numero_pedido'));
   assert.equal(referenciaPedido({referencia_pedido:ref,referencia_wompi:'ANTERIOR'}),ref);
   assert.equal(referenciaPedido({referencia_wompi:'HIST-123 (ID: 456) [pago confirmado admin]'}),'HIST-123');
   assert.equal(referenciaPedido({referencia_pedido:null,referencia_wompi:null}),'');

@@ -1,3 +1,4 @@
+// Tras fase 7. Numeración visible de pedidos en Supabase. Conservar referencias de pago e historial.
 // Fase 7.4. Pedidos en React y Supabase Realtime. Despachar por API administrativa sin alterar pagos ni historial.
 // Posmigración DaviPay. Sincronizar la limpieza con Supabase Realtime y mostrar aprobaciones tardías.
 // L4. Retirar bloques históricos sin cambiar el flujo activo.
@@ -60,6 +61,7 @@ function AdminPedidosContent() {
 
   const [filtroEstadoPago, setFiltroEstadoPago] = useState('APROBADO'); 
   const [filtroLogistica, setFiltroLogistica] = useState('POR_DESPACHAR'); 
+  const [buscarPedido, setBuscarPedido] = useState('');
   const [filtroCiudad, setFiltroCiudad] = useState('Todas');
   const [ordenPrioridad, setOrdenPrioridad] = useState('Recientes');
 
@@ -202,11 +204,12 @@ function AdminPedidosContent() {
   }, [ventasSegunPagoYLogistica]);
 
   const ventasFinales = useMemo(() => {
-    let res = [...ventasSegunPagoYLogistica];
-    if (filtroCiudad !== 'Todas') res = res.filter(v => v.ciudad === filtroCiudad);
+    const clave = buscarPedido.trim().replace(/^#/, '').toLowerCase();
+    let res = clave ? ventas.filter(v => [referenciaPedido(v), v.referencia_pedido].some(ref => ref?.toLowerCase() === clave)) : [...ventasSegunPagoYLogistica];
+    if (!clave && filtroCiudad !== 'Todas') res = res.filter(v => v.ciudad === filtroCiudad);
     res.sort((a, b) => ordenPrioridad === 'Recientes' ? new Date(b.fecha).getTime() - new Date(a.fecha).getTime() : new Date(a.fecha).getTime() - new Date(b.fecha).getTime());
     return res;
-  }, [ventasSegunPagoYLogistica, filtroCiudad, ordenPrioridad]);
+  }, [buscarPedido, ventas, ventasSegunPagoYLogistica, filtroCiudad, ordenPrioridad]);
 
   useEffect(() => {
     if (soloPedidosHoy) {
@@ -218,6 +221,7 @@ function AdminPedidosContent() {
 
   const { page, setPage, totalPages, pageSize } = useAdminListPagination(
     ventasFinales.length,
+    buscarPedido,
     filtroEstadoPago,
     filtroLogistica,
     filtroCiudad,
@@ -241,6 +245,7 @@ function AdminPedidosContent() {
           <span className="text-[12px] font-black uppercase tracking-[0.2em]">Volver al Panel</span>
         </button>
 
+        <input type="search" aria-label="Buscar en todos los pedidos" placeholder="Buscar en todos los pedidos por número o referencia" value={buscarPedido} onChange={e => setBuscarPedido(e.target.value)} className="mb-6 w-full rounded-2xl bg-white p-4 text-sm" />
         <header className="flex flex-col md:flex-row justify-between items-start md:items-end mb-10 gap-8">
           <div>
             <h1 className="text-4xl font-black font-display text-[#4a1d44]">Ventas & Logística</h1>
@@ -331,6 +336,7 @@ function AdminPedidosContent() {
                         <span className={`px-4 py-1.5 rounded-full text-[13px] font-black uppercase tracking-widest border ${venta.estado_pago === 'APROBADO' ? 'bg-green-500 text-white border-green-600 shadow-sm' : 'bg-amber-50 text-amber-600 border-amber-100'}`}>
                           {venta.estado_pago === 'APROBADO' ? '● PAGADO' : '○ PENDIENTE'}
                         </span>
+                        {venta.numero_pedido && <strong>Pedido #{referencia}</strong>}
                         {esValledupar && <span className="bg-[#4a1d44] text-white px-4 py-1.5 rounded-full text-[12px] font-black uppercase tracking-widest flex items-center gap-2"><Bike size={12} /> Prioridad Valledupar</span>}
                         <span className="text-[13px] opacity-40 font-bold uppercase">{new Date(venta.fecha).toLocaleDateString('es-CO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
                       </div>
@@ -486,7 +492,7 @@ function AdminPedidosContent() {
                             )}
                           </>
                         )}
-                        {referencia && (
+                        {referencia && !venta.numero_pedido && (
                           <p className="break-all text-center text-xs text-ink/70">
                             Referencia del pedido <span className="block font-mono select-all">{referencia}</span>
                           </p>

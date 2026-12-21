@@ -1,3 +1,4 @@
+// Tras fase 7. Numeración visible de pedidos en Supabase. Conservar referencias de pago e historial.
 // SC1. Aplicar mínimo y cerrar solo reservas nuevas con fallo inequívoco mediante la RPC versionada.
 // Conciliación DaviPay. Registrar conflictos autenticados en SC1 sin aprobar por retorno ni sustituir identificadores.
 // L1. Usar notificaciones-venta desde el servidor. Mantener separadas las revisiones y las ventas.
@@ -34,7 +35,7 @@ type DB = ReturnType<typeof dbClient>;
 const json = (data:object,status=200) => Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
 const provider = 'davipay-smart';
 const pending = () => json({ok:false,status:'PENDING'},202);
-const review = () => json({ok:false,status:'REVIEW'},202);
+
 
 // La respuesta firmada identifica la transacción. El estado se lee por un canal independiente.
 async function reconcile(db:DB,config:SmartConfig,lookup:string,order?:string,notice?:NonNullable<ReturnType<typeof signedNotice>>,queued=false) {
@@ -59,7 +60,7 @@ export async function applyVerifiedOrder(db:DB,invoice:string,orderReference:str
   if (result.primera) {
     try {
       const {data:sale,error}=await db.from('ventas_realizadas')
-        .select('monto_total,nombre_cliente,ciudad,detalle_compra').eq('referencia_pedido',orderReference).maybeSingle();
+        .select('numero_pedido,monto_total,nombre_cliente,ciudad,detalle_compra').eq('referencia_pedido',orderReference).maybeSingle();
       if (error || !sale) throw new VerificationError('notification');
       avisoAceptado = await enviarNotificacionAdmin(mensajeVenta(sale));
     }
@@ -138,19 +139,23 @@ export async function smartRequest(req:Request,start:boolean) {
     const verify = validPaymentReference(reference) && readSession(req,reference);
     if (!verify) return json({error:'Sesión vencida.'},403);
     const db = dbClient();
-    const {data:row,error} = await db.from('ventas_realizadas').select(sessionFields).eq('referencia_pedido',reference).maybeSingle();
+    const {data:row,error} = await db.from('ventas_realizadas').select(`${sessionFields},numero_pedido`).eq('referencia_pedido',reference).maybeSingle();
     // Solo el estado cambia al confirmar. Nunca aceptar un pedido distinto con el mismo importe.
     if (error || !row || !verify({...row,estado_pago:'PENDIENTE'})) return json({error:'Pedido no autorizado.'},403);
-    if (!start && row.estado_pago==='APROBADO' && !config.test) return json({ok:true,status:'APPROVED',localDelivery:esCiudadEnvioLocal(row.ciudad)});
-    if (row.estado_pago!=='PENDIENTE') return json({error:'El pedido ya no está pendiente.'},409);
+    const {numero_pedido: numeroPedido, ...versionPedido} = row;
+    const estado = (data: object, code = 200) => json({...data, numeroPedido}, code);
+    const pendiente = () => estado({ok:false,status:'PENDING'},202);
+    const revision = () => estado({ok:false,status:'REVIEW'},202);
+    if (!start && row.estado_pago==='APROBADO' && !config.test) return estado({ok:true,status:'APPROVED',localDelivery:esCiudadEnvioLocal(row.ciudad)});
+    if (row.estado_pago!=='PENDIENTE') return estado({error:'El pedido ya no está pendiente.'},409);
     if (!start) {
       // El SDK puede cerrarse sin referencia. Un webhook ya verificado sigue siendo válido.
       if (validPayco(refPayco)) {
         try {
           const status = await reconcile(db,config,refPayco,reference);
-          if (status==='APPROVED' && !config.test) return json({ok:true,status,test:false,localDelivery:esCiudadEnvioLocal(row.ciudad)});
+          if (status==='APPROVED' && !config.test) return estado({ok:true,status,test:false,localDelivery:esCiudadEnvioLocal(row.ciudad)});
         } catch (error) {
-          if (error instanceof VerificationError && ['attempt_review','conflict'].includes(error.reason)) return review();
+          if (error instanceof VerificationError && ['attempt_review','conflict'].includes(error.reason)) return revision();
           // Una consulta fallida no invalida un resultado persistido por el otro canal.
         }
       }
@@ -160,24 +165,24 @@ export async function smartRequest(req:Request,start:boolean) {
         .eq('referencia_pedido',reference).order('id',{ascending:false}).limit(1).maybeSingle();
       if (readError || !last || last.referencia_pedido!==reference ||
           last.metodo!=='HOSTED' || last.ambiente!==config.environment || last.proveedor!==provider ||
-          last.comercio!==config.merchantId || Number(last.monto_cop)!==Number(row.monto_total)) return pending();
-      if (last.en_revision) return review();
+          last.comercio!==config.merchantId || Number(last.monto_cop)!==Number(row.monto_total)) return pendiente();
+      if (last.en_revision) return revision();
       if (last.id && !config.test && process.env.DAVIPAY_QUEUE_ENABLED==='true') {
         const queue = await db.from('verificaciones_davipay').select('estado').eq('intento_id',last.id)
           .eq('estado','revision').limit(1).maybeSingle();
-        if (queue.error) return pending();
-        if (queue.data) return review();
+        if (queue.error) return pendiente();
+        if (queue.data) return revision();
       }
       // Un rechazo al abrir no tiene transacción externa. Nunca liberar un CREATED por antigüedad.
       if (last.estado==='FAILED' && last.version===2 && last.id_externo===null && (config.test || published)) {
-        return json({ok:false,status:'FAILED',test:config.test,retry:true,total:Number(last.monto_cop)});
+        return estado({ok:false,status:'FAILED',test:config.test,retry:true,total:Number(last.monto_cop)});
       }
-      if (!validPayco(last.id_externo)) return pending();
-      if (last.estado==='APPROVED' && config.test) return json({ok:false,status:'APPROVED',test:true});
+      if (!validPayco(last.id_externo)) return pendiente();
+      if (last.estado==='APPROVED' && config.test) return estado({ok:false,status:'APPROVED',test:true});
       if (last.estado==='DECLINED' || last.estado==='FAILED' || last.estado==='CANCELLED') {
-        return json({ok:false,status:last.estado,test:config.test,retry:config.test || published,total:Number(last.monto_cop)});
+        return estado({ok:false,status:last.estado,test:config.test,retry:config.test || published,total:Number(last.monto_cop)});
       }
-      return pending();
+      return pendiente();
     }
     if (!allowPaymentRequest('smart-order:'+reference,3,900000)) return json({error:'Demasiados intentos para el pedido.'},429);
     const lines = row.detalle_compra.filter((l:{es_envio?:boolean})=>!l.es_envio);
@@ -190,7 +195,7 @@ export async function smartRequest(req:Request,start:boolean) {
     const invoice = config.test || published ? 'SC-'+randomUUID().replaceAll('-','') : pilotInvoice;
     const reserved = await db.rpc('iniciar_intento_pago_verificado',{p_pedido:reference,p_intento:invoice,
       p_proveedor:provider,p_comercio:config.merchantId,p_ambiente:config.environment,p_metodo:'HOSTED',
-      p_monto:quote.amount.pesos,p_version_pedido:row});
+      p_monto:quote.amount.pesos,p_version_pedido:versionPedido});
     if (reserved.error || !reserved.data) return json({error:'No se pudo reservar otro intento. Consulta tu pedido antes de pagar.'},409);
     // Incluso si expira el plazo durante la reserva, conservarla para no repetir un cobro incierto.
     if (!config.test && !published && !pilotOpen()) return json({error:'Autorización vencida. No repitas el pago.'},403);

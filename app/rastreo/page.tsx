@@ -1,3 +1,4 @@
+// Tras fase 7. Numeración visible de pedidos en Supabase. Conservar referencias de pago e historial.
 // Fase 7.5. Buscar pedidos en Supabase y delegar el rastreo por FK sin exponer errores ni interpolar guías libres.
 // L3. Usar ambas referencias de Supabase en todas las búsquedas sin alterar el historial.
 // SC1. Consultar correos con igualdad y sin comodines. No registrar direcciones del comprador.
@@ -21,14 +22,15 @@ import { contactWhatsAppHref } from '@/app/lib/contacto';
 
 /** Qué puede escribir la clienta en el buscador (solo informativo) */
 const FORMAS_DE_BUSCAR = [
-  { icon: Package, titulo: 'Tu número de pedido', texto: 'Empieza por SOFT- y lo recibiste al finalizar tu compra.' },
+  { icon: Package, titulo: 'Tu número de pedido', texto: 'Escribe el número y confirma tu correo. También aceptamos referencias SOFT-.' },
   { icon: Mail, titulo: 'Tu correo', texto: 'El mismo correo que usaste en el checkout.' },
   { icon: Truck, titulo: 'Tu guía de envío', texto: 'Te la compartimos cuando despachamos tu pedido.' },
 ];
 
 function RastreoContent() {
   const [busqueda, setBusqueda] = useState('');
-  type Pedido = {id:string|number; referencia_pedido?:string|null; referencia_wompi?:string|null; ciudad:string;
+  const [correo, setCorreo] = useState('');
+  type Pedido = {numero_pedido?:number|null;id:string|number; referencia_pedido?:string|null; referencia_wompi?:string|null; ciudad:string;
     estado_pago:string; estado_logistico:string; empresa_envio:string|null; numero_guia:string|null; transportadora_id:number|null;
     detalle_compra?: {nombre:string;quantity:number;es_envio?:boolean;talla?:{nombre:string}}[]};
   const [pedido, setPedido] = useState<Pedido|null>(null);
@@ -37,13 +39,14 @@ function RastreoContent() {
   const searchParams = useSearchParams();
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const ejecutarBusqueda = useCallback(async (termino: string) => {
+  const ejecutarBusqueda = useCallback(async (termino: string, email = '') => {
     if (!termino) return;
     setLoading(true);
     setError('');
     setPedido(null);
 
-    const queryTerm = termino.trim();
+    const queryTerm = termino.trim().replace(/^#(?=[0-9]+$)/, '');
+    const numerico = /^[1-9]\d{4,15}$/.test(queryTerm) && Number.isSafeInteger(Number(queryTerm));
     const terminoHistorico = /^[a-zA-Z0-9@._+ -]{3,150}$/.test(queryTerm);
     if (queryTerm.length < 3 || (!terminoHistorico && !guiaNacional(queryTerm)) ||
         (!queryTerm.includes('@') && /^DOMICILIO-/i.test(queryTerm))) {
@@ -51,6 +54,11 @@ function RastreoContent() {
     }
 
     const realizarBusqueda = async (t: string) => {
+      // El consecutivo requiere además el correo. Sin correo se conserva la búsqueda histórica y por guía.
+      if (numerico && email.trim()) {
+        return supabase.from('ventas_realizadas').select(camposRastreo)
+          .eq('numero_pedido',t).eq('email_cliente',email.trim().toLowerCase());
+      }
       // Para guías de otros formatos usar igualdad directa, nunca interpolación en el filtro histórico.
       if (!terminoHistorico) return supabase.from('ventas_realizadas').select(camposRastreo)
         .eq('numero_guia',t).order('fecha',{ ascending:false });
@@ -84,7 +92,9 @@ function RastreoContent() {
       if (dbError) throw dbError;
 
       if (data && data.length > 0) {
-        setPedido(data[0] as unknown as Pedido);
+        const encontrado = data[0] as unknown as Pedido;
+        setPedido(encontrado);
+        if (encontrado.numero_pedido && queryTerm.startsWith('SOFT-')) setBusqueda('');
       } else {
         setError('No encontramos ningún pedido con esos datos. Verifica que la referencia, el correo o el número de guía sean correctos.');
       }
@@ -117,6 +127,7 @@ function RastreoContent() {
 
   /** Limpia la consulta y el resultado, y devuelve el foco al buscador para empezar de nuevo. */
   const resetear = () => {
+    setCorreo('');
     setBusqueda('');
     setPedido(null);
     setError('');
@@ -142,14 +153,15 @@ function RastreoContent() {
       </div>
 
       <div className="mx-auto -mt-20 max-w-2xl px-4 sm:px-6">
-        <form onSubmit={(e) => { e.preventDefault(); ejecutarBusqueda(busqueda); }} className="relative z-10 mb-10">
+        <form onSubmit={(e) => { e.preventDefault(); ejecutarBusqueda(busqueda, correo); }} className="relative z-10 mb-10">
+          <div className="relative">
           <label className="sr-only" htmlFor="busqueda-pedido">Correo, número de pedido o guía</label>
           <input
             id="busqueda-pedido"
             ref={inputRef}
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
-            placeholder="ejemplo@correo.com o SOFT-123..."
+            placeholder="Número, referencia, correo o guía"
             className={`w-full rounded-full bg-white py-5 pl-7 pr-20 text-base font-medium text-ink shadow-xl shadow-ink/10 outline-none ring-1 ring-ink/5 transition placeholder:text-ink/40 focus:ring-2 focus:ring-brand-primary ${busqueda && !loading ? 'pr-28' : ''}`}
           />
           {busqueda && !loading && (
@@ -169,6 +181,14 @@ function RastreoContent() {
           >
             {loading ? <Loader2 className="animate-spin" size={20} /> : <Search size={20} />}
           </button>
+          </div>
+          {/^#?[1-9]\d{4,15}$/.test(busqueda.trim()) && (
+            <label className="mt-3 block rounded-2xl bg-white p-4 text-sm shadow">
+              Para buscar por número de pedido, confirma el correo de compra. Si es una guía, deja el campo vacío.
+              <input type="email" autoComplete="email" value={correo} onChange={e => setCorreo(e.target.value)}
+                placeholder="Correo de compra" className="mt-2 block w-full rounded-xl border p-3" />
+            </label>
+          )}
         </form>
 
         {error && <p className="mb-8 rounded-[1.5rem] bg-white px-6 py-4 text-center font-medium text-red-600 ring-1 ring-red-100">{error}</p>}
@@ -191,7 +211,7 @@ function RastreoContent() {
               </div>
               <div className="min-w-0 text-left md:text-right">
                 <span className="text-sm font-semibold text-brand-dark">Referencia</span>
-                <p className="mt-1 max-w-full break-words text-sm font-medium leading-snug tabular-nums text-ink/65">{referenciaPedido(pedido) || '---'}</p>
+                <p className="mt-1 max-w-full break-words text-sm font-medium leading-snug tabular-nums text-ink/65">{pedido.numero_pedido ? '#' : ''}{referenciaPedido(pedido) || '---'}</p>
               </div>
             </div>
 

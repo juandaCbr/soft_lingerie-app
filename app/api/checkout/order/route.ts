@@ -1,3 +1,4 @@
+// Tras fase 7. Numeración visible de pedidos en Supabase. Conservar referencias de pago e historial.
 // Checkout DaviPay. Validar el mínimo sobre la cotización del servidor antes de escribir.
 import { MENSAJE_MINIMO_DAVIPAY, MINIMO_DAVIPAY_COP } from '@/app/lib/checkout-config';
 // L4. Retirar bloques históricos sin cambiar el flujo activo.
@@ -70,9 +71,9 @@ export async function POST(req: Request) {
     const query = reference
       ? db.from('ventas_realizadas').update(pedido).eq(column, reference).eq('estado_pago', 'PENDIENTE')
       : db.from('ventas_realizadas').insert(pedido);
-    const { data, error: saveError } = await query.select(sessionFields).single();
+    const { data, error: saveError } = await query.select(`${sessionFields},numero_pedido`).single();
     if (saveError || !data) throw saveError || new Error('Pedido no disponible');
-    const response = NextResponse.json({ id: data.id, reference: ref, total, pilot:liveRestricted(), live:publicSales() });
+    const response = NextResponse.json({ id: data.id, numeroPedido: data.numero_pedido, reference: ref, total, pilot:liveRestricted(), live:publicSales() });
     response.cookies.set(`soft_checkout_${ref}`, issueSession(ref, data), {
       httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: sessionSeconds, path: '/api',
     });

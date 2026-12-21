@@ -1,3 +1,4 @@
+// Tras fase 7. Numeración visible de pedidos en Supabase. Conservar referencias de pago e historial.
 // Fase 7.5 y saludo. React Email usa la instantánea del evento, incluido el nombre del cliente.
 // Validar la URL sin consultar el catálogo ni exponer guías locales.
 /* eslint-disable @next/next/no-img-element -- Los clientes de correo requieren imágenes HTML con URL absoluta. */
@@ -247,7 +248,7 @@ export const renderNotification: Render = async (job) => {
                           >
                             {title}
                           </h1>
-                          <p style={{ fontSize: 14, color: '#745464' }}>Pedido {reference}</p>
+                          <p style={{ fontSize: 14, color: '#745464' }}>Pedido {typeof job.datos.numero_pedido === 'number' ? '#' + job.datos.numero_pedido : reference}</p>
                         </div>
                         {nombre && (
                           <p style={{ margin: '0 0 18px', fontSize: 18, fontWeight: 700, color: plum }}>

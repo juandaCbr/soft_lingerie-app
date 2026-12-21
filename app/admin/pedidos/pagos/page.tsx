@@ -1,3 +1,4 @@
+// Tras fase 7. Numeración visible de pedidos en Supabase. Conservar referencias de pago e historial.
 /**
  * Fase 12. Historial de un pedido en servidor con Next y Supabase, solo lectura.
  * Validar sesión antes de usar service role. Requiere el esquema de fase 2 y activación explícita.
@@ -28,7 +29,7 @@ export default async function PaymentHistoryPage({ searchParams }: {
   if (!client) return unavailable;
 
   // Leer los eventos junto a sus intentos. El conteo y la versión permiten detectar recortes.
-  const sale = await client.from('ventas_realizadas').select('estado_pago,stock_descontado')
+  const sale = await client.from('ventas_realizadas').select('numero_pedido,estado_pago,stock_descontado')
     .eq('referencia_pedido', pedido).maybeSingle();
   if (sale.error) return unavailable;
   if (!sale.data) notFound();
@@ -41,7 +42,7 @@ export default async function PaymentHistoryPage({ searchParams }: {
     data.map(t => ({ status: t.estado, review: t.en_revision })));
   return <main className="mx-auto min-h-screen max-w-4xl space-y-5 bg-cream px-4 pt-28 pb-12 text-ink wrap-anywhere">
     <Link className="underline" href="/admin/pedidos">Volver a pedidos</Link>
-    <h1 className="text-3xl font-bold">Historial de pagos · {pedido}</h1>
+    <h1 className="text-3xl font-bold">Historial de pagos · {sale.data.numero_pedido ? '#' + sale.data.numero_pedido : pedido}</h1>
     <p className="rounded-xl bg-blush p-4">{alerts[status]}</p>
     <p>Solo lectura · Horas de Colombia · Estados registrados en el motor</p>
     {data.map(t => <section key={t.referencia_intento} className="space-y-3 rounded-3xl bg-white p-5">

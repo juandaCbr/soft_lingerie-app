@@ -1,3 +1,4 @@
+// Tras fase 7. Numeración visible de pedidos en Supabase. Conservar referencias de pago e historial.
 // Conciliación DaviPay. Consultar el estado firmado con Next.js sin recargar ni ofrecer cobros en revisión.
 // L2. Usar la referencia del pedido y el envío confirmado por el servidor incluso en reintentos.
 // L2. Consultar únicamente el estado firmado de Smart Checkout. No aprobar retornos antiguos.
@@ -21,6 +22,9 @@ import { CieloRosa } from "@/components/ui/CieloRosa";
 function GraciasContent() {
     const searchParams = useSearchParams();
     const referencia = searchParams.get('ref') || '---';
+    const [pedido, setPedido] = useState<{ref:string; numero:number} | null>(null);
+    const numeroPedido = pedido?.ref === referencia ? pedido.numero : null;
+    const visible = numeroPedido ? String(numeroPedido) : referencia;
     const [esValledupar, setEsValledupar] = useState(false);
     const [paymentState, setPaymentState] = useState<'checking' | 'approved' | 'pending' | 'failed' | 'test' | 'unknown' | 'review'>('checking');
     const [consulta, actualizar] = useState(0);
@@ -50,6 +54,7 @@ function GraciasContent() {
                 });
                 const result = await response.json();
                 if (cancelled) return;
+                if (response.ok && result.numeroPedido) setPedido({ref, numero:result.numeroPedido});
                 if (response.ok && result.status === 'REVIEW') {
                     setPaymentState('review');
                     return;
@@ -91,7 +96,7 @@ function GraciasContent() {
 
     const copiarReferencia = () => {
         if (typeof navigator !== 'undefined' && navigator.clipboard) {
-            navigator.clipboard.writeText(referencia);
+            navigator.clipboard.writeText(visible);
             toast.success("¡Número de pedido copiado!");
         }
     };
@@ -109,9 +114,9 @@ function GraciasContent() {
                 paymentState === 'review' ? 'Estamos revisando la confirmación con DaviPay. No vuelvas a pagar. Conserva la referencia para consultar tu pedido.' :
                 'Conservamos tu carrito. No repitas el pago mientras verificamos el resultado.'}</p>
             {paymentState === 'failed' && retry?.query === query &&
-                <SmartCheckout live={retry.live} key={query} reference={referencia} total={retry.total}/>}
+                <SmartCheckout numeroPedido={numeroPedido} live={retry.live} key={query} reference={referencia} total={retry.total}/>}
             {paymentState === 'unknown' && <button className="underline" onClick={()=>actualizar(n=>n+1)}>Consultar estado</button>}
-            <p>Referencia del pedido: {referencia}</p>
+            <p>Pedido {numeroPedido ? '#' : ''}{visible}</p>
             <Link className="inline-block underline" href={`/rastreo?ref=${encodeURIComponent(referencia)}`}>Consultar mi pedido</Link>
         </main>
     );
@@ -165,7 +170,7 @@ function GraciasContent() {
                 <div className="rounded-[2rem] bg-white p-6 ring-1 ring-ink/5">
                     <p className="text-sm font-semibold text-brand-dark">Referencia de pedido</p>
                     <div className="mt-2 flex items-center justify-center gap-3">
-                        <code className="font-display text-2xl font-bold tabular-nums tracking-tight text-ink">{referencia}</code>
+                        <code className="font-display text-2xl font-bold tabular-nums tracking-tight text-ink">{numeroPedido ? '#' : ''}{visible}</code>
                         <button onClick={copiarReferencia} aria-label="Copiar referencia" className="grid h-10 w-10 place-items-center rounded-full text-ink/55 transition-colors hover:bg-brand-accent/60 hover:text-ink">
                             <ClipboardCheck size={20} />
                         </button>

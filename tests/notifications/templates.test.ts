@@ -1,3 +1,4 @@
+// Tras fase 7. Numeración visible de pedidos en Supabase. Conservar referencias de pago e historial.
 // Fase 7.5 y saludo. Verifica HTML, texto y compatibilidad de eventos de React Email. Sin red ni envíos.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -10,6 +11,14 @@ const datos = { referencia: 'PRUEBA & 123', cliente: normalizeNombreCliente('Eme
   productos: [product, { ...product, thumb: 'https://example.invalid/a.webp' }],
   envio: 6000, total: 146000, transportadora: 'Transportadora ficticia', guia: 'ABC123' };
 const base = { id: 1, bloqueo_id: 'local', destinatario: 'cliente@example.invalid', asunto: 'Pedido', datos };
+
+test('Número visible y enlace con referencia original', async () => {
+  const {html,text} = await renderNotification({...base, plantilla:'compra_v1', datos:{...datos, numero_pedido:10001}});
+  for (const contenido of [html,text]) {
+    assert.match(contenido, /#10001/);
+    assert.match(contenido, /rastreo\?ref=PRUEBA%20%26%20123/);
+  }
+});
 
 for (const plantilla of ['compra_v1','despacho_nacional_v1','despacho_local_v1','entrega_v1']) {
   test(plantilla, async () => {

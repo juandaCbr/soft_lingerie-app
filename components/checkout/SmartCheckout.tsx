@@ -1,3 +1,4 @@
+// Tras fase 7. Numeración visible de pedidos en Supabase. Conservar referencias de pago e historial.
 // SC1. Tras una apertura incierta conservar la verificación sin reservar otra sesión desde el botón.
 // L2. Enviar la referencia al retorno del SDK sin incluir la ciudad del comprador.
 // SC1. Comprobar con el servidor el ambiente de la sesión antes de abrir el SDK.
@@ -31,7 +32,7 @@ type SDK = { checkout:{configure(options:Session & {type:'onpage'}):{
   open():void;
 }}};
 
-export function SmartCheckout({reference,total,edit,pilot=false,live=false}:{live?:boolean;pilot?:boolean;reference:string;total:number;edit?:()=>void}) {
+export function SmartCheckout({numeroPedido,reference,total,edit,pilot=false,live=false}:{numeroPedido?:number|null;live?:boolean;pilot?:boolean;reference:string;total:number;edit?:()=>void}) {
   const router = useRouter();
   const active = useRef(false);
   const session = useRef<Session|null>(null);
@@ -97,6 +98,6 @@ export function SmartCheckout({reference,total,edit,pilot=false,live=false}:{liv
     {message && <p role="alert">{message}</p>}
     {started ? <a href={destination} className="block underline">Verificar mi pago</a> :
       edit && <button onClick={edit} className="underline">Editar envío</button>}
-    <p className="break-all text-sm">Pedido {reference}</p>
+    <p className="break-all text-sm">Pedido {numeroPedido ? '#' + numeroPedido : reference}</p>
   </section>;
 }

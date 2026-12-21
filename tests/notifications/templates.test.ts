@@ -1,6 +1,7 @@
 // Tras fase 7. Numeración visible de pedidos en Supabase. Conservar referencias de pago e historial.
 // Fase 7.5 y saludo. Verifica HTML, texto y compatibilidad de eventos de React Email. Sin red ni envíos.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { renderNotification } from '@/modules/notifications/templates';
 import { normalizeNombreCliente } from '@/app/lib/utils';
@@ -20,9 +21,14 @@ test('Número visible y enlace con referencia original', async () => {
   }
 });
 
+// Detectar cambios de bg-cream sin depender del CSS de la tienda al enviar.
+const cream = readFileSync('app/globals.css', 'utf8').match(/--color-cream:\s*(#[\da-f]{6});/i)?.[1];
+assert.ok(cream);
+
 for (const plantilla of ['compra_v1','despacho_nacional_v1','despacho_local_v1','entrega_v1']) {
   test(plantilla, async () => {
     const { html, text } = await renderNotification({ ...base, plantilla });
+    assert.ok(html.includes('background-color:' + cream));
     for (const value of [html,text]) {
       assert.equal(value.includes('https://soft-lingerie.com/rastreo?ref=PRUEBA%20%26%20123'), plantilla !== 'despacho_nacional_v1');
       assert.ok(value.includes('https://wa.me/'));

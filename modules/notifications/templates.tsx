@@ -11,7 +11,8 @@ import type { Job, Render } from './processor';
 
 const site = 'https://soft-lingerie.com';
 const plum = '#4a1d44';
-const blush = '#fdf8f6';
+// Equivale a bg-cream de app/globals.css. El correo necesita el color en línea.
+const cream = '#fff7ff';
 const serif = '"Playfair Display", Georgia, serif';
 const currency = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 });
 const money = (amount: number) => '$' + currency.format(amount) + ' COP';
@@ -90,7 +91,7 @@ function Purchase({ data }: { data: Fields }) {
           })}
         </tbody>
       </table>
-      <div style={{ backgroundColor: blush, padding: 16, borderRadius: 8 }}>
+      <div style={{ backgroundColor: cream, padding: 16, borderRadius: 8 }}>
         Envío · {money(amount(data, 'envio'))}
         <br />
         <strong>Total pagado · {money(amount(data, 'total'))}</strong>
@@ -119,7 +120,7 @@ function content({ plantilla, datos }: Job) {
               Entregamos tu paquete a <strong>{field(datos, 'transportadora')}</strong>.
             </p>
             <div
-              style={{ backgroundColor: blush, borderRadius: 12, padding: 16, textAlign: 'center' }}
+              style={{ backgroundColor: cream, borderRadius: 12, padding: 16, textAlign: 'center' }}
             >
               Número de guía
               <br />
@@ -190,7 +191,7 @@ export const renderNotification: Render = async (job) => {
       <body
         style={{
           margin: 0,
-          backgroundColor: blush,
+          backgroundColor: cream,
           color: '#412d38',
           fontFamily: 'Inter, Arial, sans-serif',
           fontSize: 16,
@@ -202,7 +203,7 @@ export const renderNotification: Render = async (job) => {
           width="100%"
           cellSpacing="0"
           cellPadding="0"
-          style={{ backgroundColor: blush }}
+          style={{ backgroundColor: cream }}
         >
           <tbody>
             <tr>

@@ -1,3 +1,4 @@
+// SC1. Simular mínimos y fallos de sesión con Apify y Supabase aislados. Nunca usar pagos reales.
 // Fase 7. Verificar envío gratis del producto de prueba con catálogo simulado y sin cobros.
 // Conciliación DaviPay. Probar cambios de ID con Supabase y Apify simulados, sin red ni cobros.
 // Posmigración DaviPay. Simular la RPC de limpieza sin conectar a Supabase ni alterar ventas.
@@ -417,6 +418,64 @@ test('L1 ntfy distingue la revisión y Pushover conserva los títulos y sonidos 
 });
 const invoiceSC = 'SC-'+'a'.repeat(32);
 const publicEnv={NEXT_PUBLIC_SITE_URL:'https://soft-lingerie.com',DAVIPAY_QUEUE_ENABLED:'true',DAVIPAY_PUBLIC_SALES:'true'};
+test('DaviPay aplica el mínimo al total del servidor antes de guardar y de reservar',async()=>{
+  for (const precio of [1500,4999,5000]) {
+    const h=smartHarness({},publicEnv);
+    const origin=publicEnv.NEXT_PUBLIC_SITE_URL;
+    h.state.productos=[{...product,nombre:'Producto de prueba',precio}];
+    const lines=[{...line,precio}];
+    const result=await h.load('app/api/checkout/order/route.ts').POST(request({formData:form,lines,total:99999},{origin}));
+    const blocked=precio<5000;
+    assert.equal(result.status,blocked?422:200);
+    assert.equal(h.state.writes.length,blocked?0:1);
+    h.state.ventas_realizadas={...order,monto_total:precio,detalle_compra:lines};
+    const cookie='soft_checkout_'+ref+'='+sessions.issueSession(ref,h.state.ventas_realizadas);
+    const res=await h.load('app/api/davipay/session/route.ts').POST(request({reference:ref,live:true},{origin,cookie}));
+    assert.equal(res.status,blocked?422:200);
+    assert.equal(h.state.rpcs.length,blocked?0:1);
+    if (blocked) {
+      assert.match((await res.json()).error,/5\.000/);
+      assert.equal(h.state.calls.length,0);
+    } else assert.equal(JSON.parse(h.state.calls[1].opts.body).amount,5000);
+  }
+});
+
+test('DaviPay permite reintentar solo al confirmar el cierre de la reserva nueva',async()=>{
+  for (const mode of ['auth','validation','timeout','server','json','ambiguous','conflict','review']) {
+    const h=smartHarness({},publicEnv);
+    const origin=publicEnv.NEXT_PUBLIC_SITE_URL;
+    const attempt=h.state.transacciones_pago;
+    Object.assign(attempt,{id:10,id_externo:null,en_revision:false});
+    h.state.smartFetch=url=>{
+      if (url.endsWith('/login')) return mode==='auth'?new Response('privado',{status:401}):Response.json({token:'privado'});
+      if (mode==='timeout') throw Error('privado');
+      if (mode==='json') return new Response('privado');
+      if (mode==='ambiguous') return Response.json({success:false,data:{sessionId:'privado'}},{status:400});
+      return Response.json({success:false,message:'privado'},{status:mode==='server'?503:422});
+    };
+    h.state.smartRpc=(name,args)=>{
+      if (name==='iniciar_intento_pago_verificado') return {data:10};
+      assert.equal(name,'registrar_evento_pago');
+      assert.equal(args.p_version,1);
+      assert.equal(args.p_intento,h.state.rpcs[0].args.p_intento);
+      assert.equal(args.p_estado,'FAILED');
+      if (mode==='conflict') return {error:{message:'privado'}};
+      Object.assign(attempt,{version:2,estado:'FAILED',en_revision:mode==='review'});
+      return {data:2};
+    };
+    const send=route=>h.load('app/api/davipay/'+route+'/route.ts').POST(request({reference:ref,live:true},{origin,cookie:proof()}));
+    const res=await send('session');
+    const body=await res.json();
+    const retry=['auth','validation'].includes(mode);
+    assert.equal(res.status,503);
+    assert.equal(body.retry===true,retry,mode);
+    assert.equal(h.state.rpcs.length,retry||['conflict','review'].includes(mode)?2:1);
+    assert.ok(h.state.logs.length);
+    assert.doesNotMatch(JSON.stringify([body,h.state.logs]),/privado/);
+    const status=await (await send('status')).json();
+    assert.equal(status.retry===true,retry,mode);
+  }
+});
 test('SC1 venta pública usa el precio del servidor y facturas distintas sin permiso de piloto',async()=>{
   const h=smartHarness({},publicEnv);
   const origin=publicEnv.NEXT_PUBLIC_SITE_URL;

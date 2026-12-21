@@ -1,3 +1,4 @@
+// SC1. Probar en Edge sin red que una apertura incierta bloquea el segundo clic y conserva el carrito.
 // Conciliación DaviPay. Verificar en Edge aislado que la revisión no reinicia el SDK ni vacía el carrito.
 // SC1. Verificar modo público en Edge con SDK simulado y sin pagos.
 // SC1. Comprobar entrega local sin ciudad en el retorno simulado de Edge.
@@ -38,6 +39,21 @@ try {
   const page = await browser.newPage({offline:true,serviceWorkers:'block'});
   page.setDefaultTimeout(5000);
   const origin='https://tienda.example';
+  for (const retry of [true,false]) {
+    const probe=await browser.newPage({offline:true,serviceWorkers:'block'});
+    probe.setDefaultTimeout(5000);
+    await probe.route('**/*',route=>route.request().url()===origin+'/checkout'
+      ? route.fulfill({contentType:'text/html',body:'<main></main>'})
+      : route.fulfill({status:503,json:{error:'Error simulado',retry}}));
+    await probe.goto(origin+'/checkout');
+    await probe.addScriptTag({content:bundle.outputFiles[0].text});
+    await probe.getByRole('button',{name:/Pagar/}).click();
+    await probe.getByRole('alert').waitFor();
+    assert.equal(await probe.getByRole('button',{name:/Pagar|Pendiente/}).isEnabled(),retry);
+    assert.equal(await probe.getByText('Verificar mi pago').count(),retry?0:1);
+    assert.equal(await probe.evaluate(()=>window.opens===0 && !window.cleared),true);
+    await probe.close();
+  }
   const requests=[];
   await page.route('**/*',route=>{
     const req=route.request();

@@ -1,3 +1,4 @@
+// SC1. Aplicar mínimo y cerrar solo reservas nuevas con fallo inequívoco mediante la RPC versionada.
 // Conciliación DaviPay. Registrar conflictos autenticados en SC1 sin aprobar por retorno ni sustituir identificadores.
 // L1. Usar notificaciones-venta desde el servidor. Mantener separadas las revisiones y las ventas.
 // SC1. Reservar una factura por intento público y notificar solo la primera aprobación verificada.
@@ -11,7 +12,7 @@
 // SC1. Coordina Smart Checkout con sesiones firmadas, catálogo, historial y aprobación atómica.
 // Solo servidor. El navegador no decide el monto, la factura, el estado ni el ambiente.
 import 'server-only';
-import { esCiudadEnvioLocal } from '@/app/lib/checkout-config';
+import { esCiudadEnvioLocal, MINIMO_DAVIPAY_COP, MENSAJE_MINIMO_DAVIPAY } from '@/app/lib/checkout-config';
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { validPaymentOrigin, validPaymentReference, allowPaymentRequest, paymentClientIp } from '@/app/lib/payment-security';
@@ -22,7 +23,7 @@ import { readSession, sessionFields } from '../../checkout/server/session';
 import { quoteOrder } from '../../checkout/server/quote';
 import { evaluateObservation } from '../core/observation';
 import { cop } from '../core/money';
-import { openSession, lookupSignedDetail, lookupSmart, signedNotice, validPayco } from '../adapters/davipay/smart';
+import { openSession, SessionFailure, lookupSignedDetail, lookupSmart, signedNotice, validPayco } from '../adapters/davipay/smart';
 import { pilotInvoice, pilotAmount, pilotOpen, publicSales, smartConfig, type SmartConfig } from './smart-config';
 import { reportVerification, VerificationError } from '../adapters/davipay/verification-error';
 import type { PaymentObservation } from '../core/attempt';
@@ -109,6 +110,17 @@ async function persistObservation(db:DB,evidence:PaymentObservation,order:string
   return {status:outcome.status,orderReference};
 }
 
+// La reserva nace en versión 1. Nunca sobrescribir una observación concurrente ni reintentar la escritura.
+async function closeFailedSession(db:DB,invoice:string) {
+  const saved=await db.rpc('registrar_evento_pago',{
+    p_intento:invoice,p_version:1,p_estado:'FAILED',p_externo:null,p_motivo:null,p_revision:null,
+  });
+  const {data:row,error}=await db.from('transacciones_pago')
+    .select('estado,version,id_externo,en_revision').eq('referencia_intento',invoice).maybeSingle();
+  return !saved.error && saved.data===2 && !error && row?.version===2 && row.estado==='FAILED' &&
+    row.id_externo===null && row.en_revision===false;
+}
+
 export async function smartRequest(req:Request,start:boolean) {
   const config = smartConfig();
   if (!config || !validPaymentOrigin(req) || req.headers.get('origin')!==config.origin) return json({error:'Checkout no disponible.'},403);
@@ -144,7 +156,7 @@ export async function smartRequest(req:Request,start:boolean) {
       }
       // Un retorno antiguo nunca debe ofrecer un reintento sobre una reserva más reciente.
       const {data:last,error:readError} = await db.from('transacciones_pago')
-        .select('id,estado,id_externo,en_revision,metodo,ambiente,proveedor,comercio,monto_cop,referencia_pedido')
+        .select('id,estado,version,id_externo,en_revision,metodo,ambiente,proveedor,comercio,monto_cop,referencia_pedido')
         .eq('referencia_pedido',reference).order('id',{ascending:false}).limit(1).maybeSingle();
       if (readError || !last || last.referencia_pedido!==reference ||
           last.metodo!=='HOSTED' || last.ambiente!==config.environment || last.proveedor!==provider ||
@@ -155,6 +167,10 @@ export async function smartRequest(req:Request,start:boolean) {
           .eq('estado','revision').limit(1).maybeSingle();
         if (queue.error) return pending();
         if (queue.data) return review();
+      }
+      // Un rechazo al abrir no tiene transacción externa. Nunca liberar un CREATED por antigüedad.
+      if (last.estado==='FAILED' && last.version===2 && last.id_externo===null && (config.test || published)) {
+        return json({ok:false,status:'FAILED',test:config.test,retry:true,total:Number(last.monto_cop)});
       }
       if (!validPayco(last.id_externo)) return pending();
       if (last.estado==='APPROVED' && config.test) return json({ok:false,status:'APPROVED',test:true});
@@ -167,6 +183,7 @@ export async function smartRequest(req:Request,start:boolean) {
     const lines = row.detalle_compra.filter((l:{es_envio?:boolean})=>!l.es_envio);
     const quote = await quoteOrder(db,lines,row.ciudad);
     if (!quote || quote.amount.pesos!==Number(row.monto_total)) return json({error:'Verifica el precio y el stock.'},409);
+    if (quote.amount.pesos<MINIMO_DAVIPAY_COP) return json({error:MENSAJE_MINIMO_DAVIPAY},422);
     if (!config.test && !published && (!pilotOpen() || quote.amount.pesos!==pilotAmount)) {
       return json({error:'La autorización de $7.500 COP no está vigente.'},403);
     }
@@ -177,7 +194,19 @@ export async function smartRequest(req:Request,start:boolean) {
     if (reserved.error || !reserved.data) return json({error:'No se pudo reservar otro intento. Consulta tu pedido antes de pagar.'},409);
     // Incluso si expira el plazo durante la reserva, conservarla para no repetir un cobro incierto.
     if (!config.test && !published && !pilotOpen()) return json({error:'Autorización vencida. No repitas el pago.'},403);
-    return json(await openSession(config,invoice,reference,quote.amount.pesos));
+    try {
+      return json(await openSession(config,invoice,reference,quote.amount.pesos));
+    } catch (error) {
+      if (!(error instanceof SessionFailure)) throw error;
+      console.warn('[davipay:session]',error.reason,error.http ?? '-');
+      if ((config.test || published) && (error.reason==='auth' || error.reason==='validation')) {
+        if (await closeFailedSession(db,invoice)) {
+          return json({retry:true,error:'No se creó la sesión de DaviPay. Puedes volver a intentarlo en unos minutos.'},503);
+        }
+        console.warn('[davipay:session] conflicto al cerrar la reserva');
+      }
+      return json({error:'No pudimos confirmar la apertura de DaviPay. Verifica tu pedido antes de volver a pagar.'},503);
+    }
   } catch {
     return start?json({error:'No se pudo abrir DaviPay. Verifica tu pedido antes de reintentar.'},503):pending();
   }

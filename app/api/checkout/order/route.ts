@@ -1,3 +1,5 @@
+// Checkout DaviPay. Validar el mínimo sobre la cotización del servidor antes de escribir.
+import { MENSAJE_MINIMO_DAVIPAY, MINIMO_DAVIPAY_COP } from '@/app/lib/checkout-config';
 // L4. Retirar bloques históricos sin cambiar el flujo activo.
 // L2. Aceptar solo pedidos de Smart Checkout con referencia neutral y sesión firmada.
 // SC1. Comunicar el modo real autorizado al cliente desde la configuración privada.
@@ -53,6 +55,9 @@ export async function POST(req: Request) {
     const quote = await quoteOrder(db, lines, form.ciudad);
     if (!quote) return NextResponse.json({ error: 'Revisa los precios y las existencias del carrito.' }, { status: 409 });
     const { amount: { pesos: total }, detalle } = quote;
+    if (total < MINIMO_DAVIPAY_COP) {
+      return NextResponse.json({error:MENSAJE_MINIMO_DAVIPAY},{status:422});
+    }
     if (liveRestricted() && total!==pilotAmount) {
       return NextResponse.json({error:'La compra real autorizada requiere exactamente $7.500 COP con envío.'},{status:409});
     }

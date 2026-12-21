@@ -1,3 +1,8 @@
+// DaviPay agregado. Validar el total con envío antes de guardar o reservar, también en servidor.
+export const MINIMO_DAVIPAY_COP = 5000;
+export const MENSAJE_MINIMO_DAVIPAY =
+  `El mínimo de DaviPay es $${MINIMO_DAVIPAY_COP.toLocaleString('es-CO')} COP con envío incluido. Ajusta tu carrito para continuar.`;
+
 // Fase 7. Centraliza tarifas y la exención de envío del producto de pruebas.
 // La comparten checkout y servidor; no usar nombres enviados por el navegador para cotizar.
 export const CHECKOUT_ENVIO = {

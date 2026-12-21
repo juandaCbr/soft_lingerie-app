@@ -9,7 +9,7 @@ import { COLOMBIA_COMPLETA } from "@/app/lib/colombia";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import { normalizeDocumentoCliente, normalizeNombreCliente, validarNombreCompleto } from "@/app/lib/utils";
-import { getCostoEnvioCheckout } from "@/app/lib/checkout-config";
+import { getCostoEnvioCheckout, MENSAJE_MINIMO_DAVIPAY, MINIMO_DAVIPAY_COP } from "@/app/lib/checkout-config";
 import { CheckoutPageHeader } from "@/components/checkout/CheckoutPageHeader";
 import { CheckoutShippingForm } from "@/components/checkout/CheckoutShippingForm";
 import { CheckoutOrderSummary } from "@/components/checkout/CheckoutOrderSummary";
@@ -91,6 +91,10 @@ export default function CheckoutPage() {
   // Conservar la referencia del pedido firmado al editar el envío.
   const registrarPedidoPendiente = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (formData.ciudad && totalConEnvio < MINIMO_DAVIPAY_COP) {
+      toast.error(MENSAJE_MINIMO_DAVIPAY);
+      return;
+    }
 
     const email = formData.email.trim();
     if (!EMAIL_REGEX.test(email)) {

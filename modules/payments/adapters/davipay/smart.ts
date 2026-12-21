@@ -1,3 +1,4 @@
+// SC1. Clasificar la apertura en Apify sin almacenar cuerpos ni inferir rechazo de un timeout.
 // SC1. Contrastar el ambiente de Apify con el registro de pago. Rechazar valores desconocidos.
 // SC1. El proceso de la cola usa una sola lectura de Apify por turno. Supabase programa el siguiente.
 // SC1. Distinguir respuesta y estado de DaviPay en consultas verificadas. El código 2 solo no acredita cancelación.
@@ -20,20 +21,32 @@ const options = () => ({cache:'no-store',redirect:'error',signal:AbortSignal.tim
 export const validPayco = (ref:unknown):ref is string => typeof ref==='string' && /^[a-zA-Z0-9_-]{1,128}$/.test(ref);
 export const validInvoice = (invoice:string) => /^SC-[0-9a-f]{32}$/.test(invoice);
 
+export class SessionFailure extends Error {
+  constructor(readonly reason:'auth'|'validation'|'transport'|'http'|'json'|'invalid', readonly http?:number) {
+    super(reason);
+  }
+}
+
 export async function openSession(config:SmartConfig, invoice:string, order:string, amount:number) {
   if (!validInvoice(invoice)) throw Error('Factura inválida');
-  const bearer = await authenticate(config,fetch);
+  const bearer = await authenticate(config,fetch).catch(()=>{throw new SessionFailure('auth');});
   const response = await fetch('https://apify.epayco.co/payment/session/create',{
     ...options(),method:'POST',headers:{Authorization:'Bearer '+bearer,'Content-Type':'application/json'},
     body:JSON.stringify({checkout_version:'2', name:'Soft Lingerie',description:'Compra en Soft Lingerie',
       currency:'COP',amount:cop(amount).pesos,invoice,country:'CO',lang:'ES',uniqueTransactionPerBill:true,
       response:config.origin+'/gracias?smart=1&ref='+encodeURIComponent(order),
       confirmation:config.origin+'/api/davipay/confirmation',method:'GET'}),
-  });
-  if (!response.ok) throw Error('Sesión no disponible');
-  const body = await response.json();
+  }).catch(()=>{throw new SessionFailure('transport');});
+  if (!response.ok && response.status!==400 && response.status!==422) {
+    throw new SessionFailure('http',response.status);
+  }
+  const body = await response.json().catch(()=>{throw new SessionFailure('json',response.status);});
+  // Solo aceptar un rechazo explícito sin datos de sesión. Un HTTP aislado no basta.
+  if (!response.ok && body?.success===false && body.data==null && body.sessionId==null) {
+    throw new SessionFailure('validation',response.status);
+  }
   const id = body?.data?.sessionId;
-  if (body?.success!==true || !validPayco(id)) throw Error('Respuesta inválida');
+  if (!response.ok || body?.success!==true || !validPayco(id)) throw new SessionFailure('invalid',response.status);
   return {sessionId:id,test:config.test};
 }
 
